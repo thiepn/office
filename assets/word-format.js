@@ -153,7 +153,17 @@ export async function importWord(input){
  if(zip.names.some(n=>/^word\/(?:embeddings\/|activeX\/|vba|footnotes|endnotes|comments|charts\/)/i.test(n)))fail('Notes, embedded objects and macro content are not supported.');
  const document=parseXml(await zip.get('word/document.xml'),'document'),body=one(document,'body');if(!body)fail('Missing Word document body.');
  const relationships=new Map(),localParts=new Map(),seenRels=new Set();const relText=await zip.get('word/_rels/document.xml.rels',false);
- if(relText){const root=parseXml(relText,'Relationships',PKG);for(const r of children(root)){if(r.namespaceURI!==PKG||r.localName!=='Relationship')fail('Invalid relationship.');const type=r.getAttribute('Type'),id=r.getAttribute('Id'),target=r.getAttribute('Target');if(seenRels.has(id))fail('Duplicate relationship.');seenRels.add(id);if(type===R+'/hyperlink'){if(r.getAttribute('TargetMode')!=='External'||!safeLink(target))fail('Unsafe hyperlink.');relationships.set(id,target);}else if(r.getAttribute('TargetMode')==='External')fail('External Word content is not supported.');else if([R+'/image',R+'/header',R+'/footer'].includes(type)){const kind=type.slice(R.length+1),pattern=kind==='image'?/^media\/[A-Za-z0-9_.-]+\.(png|jpe?g)$/i:new RegExp('^'+kind+'[0-9]+\\.xml}}
+ if(relText){const root=parseXml(relText,'Relationships',PKG);for(const r of children(root)){
+  if(r.namespaceURI!==PKG||r.localName!=='Relationship')fail('Invalid relationship.');
+  const type=r.getAttribute('Type'),id=r.getAttribute('Id'),target=r.getAttribute('Target');
+  if(!id||!target||seenRels.has(id))fail('Invalid or duplicate relationship.');seenRels.add(id);
+  if(type===R+'/hyperlink'){if(r.getAttribute('TargetMode')!=='External'||!safeLink(target))fail('Unsafe hyperlink.');relationships.set(id,target);}
+  else if(r.getAttribute('TargetMode')==='External')fail('External Word content is not supported.');
+  else if([R+'/image',R+'/header',R+'/footer'].includes(type)){
+   const kind=type.slice(R.length+1),pattern=kind==='image'?/^media\/[A-Za-z0-9_.-]+\.(png|jpe?g)$/i:new RegExp('^'+kind+'[0-9]+\\.xml$');
+   if(!pattern.test(target)||target.includes('..'))fail('Unsafe relationship target.');localParts.set(id,{kind,target});
+  }
+ }}
  const numbers=new Map();const numText=await zip.get('word/numbering.xml',false);
  if(numText){const root=parseXml(numText,'numbering'),abstract=new Map();for(const a of children(root).filter(x=>x.localName==='abstractNum')){const l=children(a).filter(x=>x.localName==='lvl');if(l.length!==1||attr(l[0],'ilvl')!=='0')continue;const fmt=val(one(l[0],'numFmt')),start=Number(val(one(l[0],'start'))??1);if(['bullet','decimal'].includes(fmt)&&Number.isInteger(start)&&start>=1&&start<=100000)abstract.set(attr(a,'abstractNumId'),{type:fmt==='bullet'?'bulletList':'orderedList',start});}for(const n of children(root).filter(x=>x.localName==='num')){if(children(n).some(x=>x.localName==='lvlOverride'))continue;const a=abstract.get(val(one(n,'abstractNumId')));if(a)numbers.set(attr(n,'numId'),a);}}
  function run(n,href){
@@ -215,44 +225,4 @@ export async function importWord(input){
   else{list=null;listId=null;result.push(p.node);}
  }
  return validateRich({version:2,originalMarkdown:'',content:{type:'doc',content:result.length?result:[{type:'paragraph'}]},layout,page},true);
-}
-);if(!pattern.test(target)||target.includes('..'))fail('Unsafe relationship target.');localParts.set(id,{kind,target});}}}
- const numbers=new Map();const numText=await zip.get('word/numbering.xml',false);
- if(numText){const root=parseXml(numText,'numbering'),abstract=new Map();for(const a of children(root).filter(x=>x.localName==='abstractNum')){const l=children(a).filter(x=>x.localName==='lvl');if(l.length!==1||attr(l[0],'ilvl')!=='0')continue;const fmt=val(one(l[0],'numFmt')),start=Number(val(one(l[0],'start'))??1);if(['bullet','decimal'].includes(fmt)&&Number.isInteger(start)&&start>=1&&start<=100000)abstract.set(attr(a,'abstractNumId'),{type:fmt==='bullet'?'bulletList':'orderedList',start});}for(const n of children(root).filter(x=>x.localName==='num')){if(children(n).some(x=>x.localName==='lvlOverride'))continue;const a=abstract.get(val(one(n,'abstractNumId')));if(a)numbers.set(attr(n,'numId'),a);}}
- function run(n,href){
-  check(n,['rPr','t','br','tab']);const r=one(n,'rPr'),marks=[],typ={};if(r){check(r,['b','i','strike','u','rFonts','sz','color']);for(const x of children(r)){
-   if(['b','i','strike'].includes(x.localName)){if(on(x))marks.push({type:{b:'bold',i:'italic',strike:'strike'}[x.localName]});}
-   else if(x.localName==='u'){if(val(x)==='single')marks.push({type:'underline'});else if(val(x)!=='none')fail('Unsupported underline.');}
-   else if(x.localName==='rFonts'){const name=attr(x,'ascii')??attr(x,'hAnsi');const font=Object.keys(FONT).find(k=>FONT[k].toLowerCase()===name?.toLowerCase());if(!font||['hAnsi','eastAsia','cs'].some(k=>attr(x,k)&&attr(x,k).toLowerCase()!==name.toLowerCase()))fail('Unsupported font family.');typ.font=font;}
-   else if(x.localName==='sz'){const size=Number(val(x))/2;if(!SIZES.includes(size))fail('Unsupported font size.');typ.size=size;}
-   else if(x.localName==='color'){const color=Object.keys(COLORS).find(k=>COLORS[k].slice(1).toLowerCase()===val(x)?.toLowerCase());if(!color&&val(x)!=='auto')fail('Unsupported text color.');if(color)typ.color=color;}
-  }}
-  if(Object.keys(typ).length)marks.push({type:'typography',attrs:typ});if(href)marks.push({type:'link',attrs:{href,target:'_blank',rel:'noopener noreferrer'}});
-  const result=[];for(const x of children(n)){if(x.localName==='rPr')continue;if(x.localName==='br'){if(attr(x,'type')&&attr(x,'type')!=='textWrapping')fail('Page and column breaks are not supported.');if(marks.length)fail('Formatted line break is not supported.');result.push({type:'hardBreak'});continue;}const t=x.localName==='tab'?'\t':x.textContent;if(t)result.push({type:'text',text:t,...(marks.length?{marks}:{})});}return result;
- }
- function paragraph(n){
-  check(n,['pPr','r','hyperlink']);const pr=one(n,'pPr'),attrs={};let type='paragraph',num=null;
-  if(pr){check(pr,['pStyle','jc','spacing','numPr']);const style=val(one(pr,'pStyle'));if(style&&style!=='Normal'){if(!/^Heading[1-3]$/.test(style))fail('Unsupported paragraph style '+style+'.');type='heading';attrs.level=Number(style.slice(-1));}
-   const align=val(one(pr,'jc'));if(align){attrs.officeAlign=align==='both'?'justify':align;if(!ALIGN.includes(attrs.officeAlign))fail('Unsupported alignment.');}
-   const spacing=one(pr,'spacing');if(spacing){if(attr(spacing,'lineRule')!=='auto'||attr(spacing,'before')||attr(spacing,'after'))fail('Unsupported paragraph spacing.');attrs.officeSpacing=Number(attr(spacing,'line'))/240;if(!SPACING.includes(attrs.officeSpacing))fail('Unsupported line spacing.');}
-   const np=one(pr,'numPr');if(np){check(np,['ilvl','numId']);if(type!=='paragraph'||val(one(np,'ilvl'))!=='0')fail('Nested or styled list not supported.');num=val(one(np,'numId'));if(!numbers.has(num))fail('Unsupported list numbering.');}
-  }
-  const content=[];for(const x of children(n)){if(x.localName==='r')content.push(...run(x));else if(x.localName==='hyperlink'){check(x,['r']);const href=relationships.get(x.getAttributeNS(R,'id'));if(!href)fail('Unsupported hyperlink target.');for(const r of children(x))content.push(...run(r,href));}}
-  return {node:{type,...(Object.keys(attrs).length?{attrs}:{}),...(content.length?{content}:{})},num};
- }
- function table(n){
-  check(n,['tblPr','tblGrid','tr']);const rows=children(n).filter(x=>x.localName==='tr');if(!rows.length||rows.length>500)fail('Invalid table.');
-  const tablePr=one(n,'tblPr');if(tablePr){check(tablePr,['tblBorders','tblW','tblLayout','tblLook']);}
-  let cols=0;const content=rows.map(row=>{check(row,['trPr','tc']);const rp=one(row,'trPr');if(rp)check(rp,['tblHeader']);const header=!!one(rp,'tblHeader')&&on(one(rp,'tblHeader'));const cells=children(row).filter(x=>x.localName==='tc');if(!cols)cols=cells.length;if(cols!==cells.length||cols>12||!cols)fail('Merged or irregular table.');return {type:'tableRow',content:cells.map(cell=>{check(cell,['tcPr','p']);const p=one(cell,'tcPr');if(p){check(p,['tcW']);const width=one(p,'tcW');if(width&&attr(width,'type')!=='auto'&&attr(width,'w')!=='0')fail('Custom table cell widths not supported.');}const ps=children(cell).filter(x=>x.localName==='p').map(x=>{const p=paragraph(x);if(p.num!==null||p.node.type!=='paragraph')fail('Complex table cell.');return p.node;});return {type:header?'tableHeader':'tableCell',content:ps.length?ps:[{type:'paragraph'}]};})};});return {type:'table',content};
- }
- let layout=DEFAULT_LAYOUT;const result=[];let list=null,listId=null,section=false;
- for(const n of children(body)){
-  if(n.namespaceURI!==W||section)fail('Unsupported content after section settings.');
-  if(n.localName==='sectPr'){section=true;check(n,['pgSz','pgMar','cols','docGrid']);const sz=one(n,'pgSz'),m=one(n,'pgMar');if(!sz||!m)fail('Unsupported section settings.');let w=Number(attr(sz,'w')),h=Number(attr(sz,'h'));const orientation=w>h?'landscape':'portrait';if(w>h)[w,h]=[h,w];const paper=Object.keys({A4:1,Letter:1}).find(p=>{const [a,b]=dims({paper:p});return Math.abs(w-a)<=10&&Math.abs(h-b)<=10;});const margin=Number(attr(m,'top'));if(!paper||['left','right','bottom'].some(k=>Number(attr(m,k))!==margin)||Number(attr(m,'gutter')??0)!==0)fail('Unsupported page dimensions or asymmetric margins.');const mm=[12,20,25,30].find(k=>Math.abs(twips(k)-margin)<=25);if(!mm)fail('Unsupported page margins.');const col=one(n,'cols');if(col&&Number(attr(col,'num')??1)!==1)fail('Multi-column sections not supported.');layout={paper,orientation,margin:mm};continue;}
-  if(n.localName==='tbl'){list=null;listId=null;result.push(table(n));continue;}
-  if(n.localName!=='p')fail('Unsupported document block '+n.localName+'.');const p=paragraph(n);
-  if(p.num!==null){const spec=numbers.get(p.num);if(listId!==p.num){list={type:spec.type,...(spec.type==='orderedList'?{attrs:{start:spec.start}}:{}),content:[]};result.push(list);listId=p.num;}list.content.push({type:'listItem',content:[p.node]});}
-  else{list=null;listId=null;result.push(p.node);}
- }
- return validateRich({version:1,originalMarkdown:'',content:{type:'doc',content:result.length?result:[{type:'paragraph'}]},layout});
 }
