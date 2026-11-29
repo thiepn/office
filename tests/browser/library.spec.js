@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 test('library creates, saves, reloads, searches, duplicates and restores',async({page})=>{
- await page.goto('/');await page.getByRole('button',{name:'New document'}).click();
+ await page.goto('/?legacy=1');await page.getByRole('button',{name:'New document'}).click();
  await page.getByLabel('Document title').fill('Probability notes');await page.getByLabel('Document (Markdown)').fill('Expectation and variance');
  await expect(page.getByRole('status')).toHaveText('Saved locally');await page.reload();
  await expect(page.getByLabel('Document (Markdown)')).toHaveValue('Expectation and variance');
@@ -14,16 +14,16 @@ test('library creates, saves, reloads, searches, duplicates and restores',async(
  await page.getByRole('button',{name:'Documents',exact:true}).click();await expect(page.getByRole('link',{name:'Probability notes',exact:true})).toBeVisible();
 });
 test('cross-tab CAS preserves stale local draft',async({page,context})=>{
- await page.goto('/');await page.getByRole('button',{name:'New document'}).click();await page.getByLabel('Document (Markdown)').fill('initial');await expect(page.getByRole('status')).toHaveText('Saved locally');
+ await page.goto('/?legacy=1');await page.getByRole('button',{name:'New document'}).click();await page.getByLabel('Document (Markdown)').fill('initial');await expect(page.getByRole('status')).toHaveText('Saved locally');
  const other=await context.newPage();await other.goto(page.url());await expect(other.getByLabel('Document (Markdown)')).toHaveValue('initial');
  await page.getByLabel('Document (Markdown)').fill('first');await expect(page.getByRole('status')).toHaveText('Saved locally');
  await other.getByLabel('Document (Markdown)').fill('stale draft');await expect(other.getByRole('status')).toContainText('changed in another tab');await expect(other.getByLabel('Document (Markdown)')).toHaveValue('stale draft');await page.reload();await expect(page.getByLabel('Document (Markdown)')).toHaveValue('first');
 });
 test('mobile document library and editor stay within viewport',async({page})=>{
- await page.setViewportSize({width:390,height:844});await page.goto('/');await page.getByRole('button',{name:'New document'}).click();await expect(page.getByLabel('Document (Markdown)')).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+ await page.setViewportSize({width:390,height:844});await page.goto('/?legacy=1');await page.getByRole('button',{name:'New document'}).click();await expect(page.getByLabel('Document (Markdown)')).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 test('Markdown export retains unsaved conflicting text and stored history stays intact',async({page,context})=>{
- await page.goto('/');await page.getByRole('button',{name:'New document'}).click();
+ await page.goto('/?legacy=1');await page.getByRole('button',{name:'New document'}).click();
  const body=page.getByLabel('Document (Markdown)');await body.fill('first revision');await expect(page.getByRole('status')).toHaveText('Saved locally');
  const other=await context.newPage();await other.goto(page.url());await expect(other.getByLabel('Document (Markdown)')).toHaveValue('first revision');
  await body.fill('second revision');await expect(page.getByRole('status')).toHaveText('Saved locally');await expect(page.getByText('Revision 1 ·',{exact:false})).toBeVisible();

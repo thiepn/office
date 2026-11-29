@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 async function create(page,body=''){
- await page.goto('/');await page.getByRole('button',{name:'New document'}).click();
+ await page.goto('/?legacy=1');await page.getByRole('button',{name:'New document'}).click();
  const field=page.getByLabel('Document (Markdown)');await expect(field).toBeVisible();
  if(body){await field.fill(body);await expect(page.getByRole('status')).toHaveText('Saved locally');}
  return field;
