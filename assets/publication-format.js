@@ -42,7 +42,7 @@ export function publicationMath(raw){
  return raw;
 }
 export function exportPublication(rich,{title='Untitled',author='',template='article',abstract=''}={}){
- validateRich(rich);
+ validateRich(rich,true);
  if(!Object.hasOwn(PUBLICATION_TEMPLATES,template))throw Error('Unknown publication template.');
  const style=PUBLICATION_TEMPLATES[template],layout=rich.layout??DEFAULT_LAYOUT;
  const targets=academicIndex(rich.content),research=researchIndex(rich.content),warnings=new Set();
@@ -54,7 +54,7 @@ export function exportPublication(rich,{title='Untitled',author='',template='art
    const name={bold:'textbf',italic:'emph',code:'texttt',strike:'sout',underline:'uline'}[m.type];
    if(name)s=cmd(name,s);
    else if(m.type==='link'){s+=' ('+texText(m.attrs.href)+')';warn('Links are printed as literal URLs.');}
-   else if(m.type==='typography')warn('Publication template overrides local typography.');
+   else if(m.type==='typography'||m.type==='highlight')warn('Publication template overrides local typography and highlights.');else if(m.type==='subscript')s=cmd('textsubscript',s);else if(m.type==='superscript')s=cmd('textsuperscript',s);
   }
   return s;
  }
@@ -63,8 +63,10 @@ export function exportPublication(rich,{title='Untitled',author='',template='art
   switch(n.type){
    case 'doc':return children();
    case 'text':return text(n);
-   case 'paragraph':{let s=children();if(n.attrs?.officeSpacing)warn('Publication template overrides local line spacing.');const align={left:'flushleft',right:'flushright',center:'center'}[n.attrs?.officeAlign];return (align?env(align,s):s)+'\n\n';}
-   case 'heading':return cmd(style.heading[(n.attrs?.level??1)-1],children())+'\n';
+   case 'officePageBreak':return '\\newpage\n';
+   case 'officeFootnote':return cmd('footnote',texText(n.attrs.text));
+   case 'paragraph':{let s=children();if(n.attrs?.officeSpacing||n.attrs?.officeIndent||n.attrs?.officeRightIndent||n.attrs?.officeFirstLine||n.attrs?.officeBefore||n.attrs?.officeAfter)warn('Publication template overrides local line spacing.');const align={left:'flushleft',right:'flushright',center:'center'}[n.attrs?.officeAlign];return (align?env(align,s):s)+'\n\n';}
+   case 'heading':{const level=n.attrs?.level??1;if(level>3)warn('Publication template maps lower headings to an unnumbered paragraph heading.');return cmd(style.heading[level-1]??'paragraph',children())+'\n';}
    case 'hardBreak':return '\\\\{}\n';
    case 'horizontalRule':return '\\par\\noindent\\rule{\\linewidth}{0.4pt}\\par\n';
    case 'blockquote':return env('quote',children());

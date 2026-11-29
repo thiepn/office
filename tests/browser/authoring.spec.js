@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-async function open(page){await page.goto('/');await page.getByRole('button',{name:'New document'}).click();await page.getByLabel('Document (Markdown)').fill('# Overview\n\nOriginal source');await expect(page.getByRole('status')).toHaveText('Saved locally');page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Upgrade to structured document'}).click();await expect(page.getByRole('textbox',{name:'Visual document'})).toBeVisible();await expect(page.getByRole('status')).toHaveText('Saved locally');}
+async function open(page){await page.goto('/?legacy=1');await page.getByRole('button',{name:'New document'}).click();await page.getByLabel('Document (Markdown)').fill('# Overview\n\nOriginal source');await expect(page.getByRole('status')).toHaveText('Saved locally');page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Upgrade to structured document'}).click();await expect(page.getByRole('textbox',{name:'Visual document'})).toBeVisible();await expect(page.getByRole('status')).toHaveText('Saved locally');}
 test('authoring typography and page settings survive reload with original Markdown',async({page})=>{
  await open(page);const p=page.locator('.ProseMirror p').first();
  // Wait for the editor's initial asynchronous focus, then select the actual paragraph.
@@ -28,7 +28,7 @@ test('structured export and explicit import make a new copy without changing sou
  await page.goto(url);await expect(page.getByRole('textbox',{name:'Visual document'})).toContainText('Original source');
 });
 test('library does not load editor bundle and invalid exchange creates no record',async({page})=>{
- const requests=[];page.on('request',r=>requests.push(r.url()));await page.goto('/');await expect(page.getByRole('button',{name:'New document'})).toBeVisible();expect(requests.some(x=>x.includes('structured-bundle.js'))).toBe(false);
+ const requests=[];page.on('request',r=>requests.push(r.url()));await page.goto('/?legacy=1');await expect(page.getByRole('button',{name:'New document'})).toBeVisible();expect(requests.some(x=>x.includes('structured-bundle.js'))).toBe(false);
  await page.locator('input[type=file]').setInputFiles({name:'bad.office.json',mimeType:'application/json',buffer:Buffer.from('{"kind":"bad"}')});await expect(page.getByRole('status')).toContainText('Invalid Office exchange document');await expect(page.getByText('Start your first document')).toBeVisible();
 });
 test('print action uses selected paper settings and hides editing chrome',async({page})=>{

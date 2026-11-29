@@ -1,18 +1,18 @@
 import {validateRich} from './rich-format.js';
-import {validate} from './model.js';
+import {validate,validateLibrary} from './model.js';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export function ownerId(value){if(typeof value!=='string'||!uuid.test(value))throw new Error('Verified canonical account required.');return value.toLowerCase();}
 const idPattern=/^[A-Za-z0-9-]{1,80}$/;
 const stamp=v=>typeof v==='string'&&v.length<=40&&Number.isFinite(Date.parse(v));
 const rev=v=>Number.isSafeInteger(v)&&v>=0;
 export function documentId(v){if(typeof v!=='string'||!idPattern.test(v))throw new Error('Invalid document ID.');return v;}
-export function validateSyncDocument(d){
- if(!d||d.schemaVersion!==1||!rev(d.revision)||!stamp(d.createdAt)||!stamp(d.updatedAt)||typeof d.trashed!=='boolean'||!Array.isArray(d.history)||d.history.length>12||Object.keys(d).some(k=>!['schemaVersion','id','title','body','createdAt','updatedAt','revision','history','trashed','rich'].includes(k)))throw new Error('Invalid Office document.');
+export function validateSyncDocument(d,guest=false){
+ if(!d||d.schemaVersion!==1||!rev(d.revision)||!stamp(d.createdAt)||!stamp(d.updatedAt)||typeof d.trashed!=='boolean'||!Array.isArray(d.history)||d.history.length>12||Object.keys(d).some(k=>!['schemaVersion','id','title','body','createdAt','updatedAt','revision','history','trashed','rich',...(guest===true?['library']:[])].includes(k)))throw new Error('Invalid Office document.');
  documentId(d.id);validate(d.title,d.body);
- function rich(row){if(row.rich!==undefined){validateRich(row.rich);if(row.rich.originalMarkdown!==row.body)throw new Error('Original Markdown mismatch.');}}
+ function rich(row){if(row.library!==undefined){if(guest!==true)throw Error('Guest library metadata cannot synchronize.');validateLibrary(row.library);}if(row.rich!==undefined){validateRich(row.rich,guest);if(row.rich.originalMarkdown!==row.body)throw new Error('Original Markdown mismatch.');}}
  rich(d);let previous=-1;
  for(const row of d.history){
-  if(!row||!rev(row.revision)||row.revision<=previous||row.revision>=d.revision||!stamp(row.updatedAt)||typeof row.trashed!=='boolean'||Object.keys(row).some(k=>!['revision','title','body','updatedAt','trashed','rich'].includes(k)))throw new Error('Invalid revision history.');
+  if(!row||!rev(row.revision)||row.revision<=previous||row.revision>=d.revision||!stamp(row.updatedAt)||typeof row.trashed!=='boolean'||Object.keys(row).some(k=>!['revision','title','body','updatedAt','trashed','rich',...(guest===true?['library']:[])].includes(k)))throw new Error('Invalid revision history.');
   validate(row.title,row.body);rich(row);previous=row.revision;
  }
  if(JSON.stringify(d).length>15000000)throw new Error('Document backup exceeds size limit.');

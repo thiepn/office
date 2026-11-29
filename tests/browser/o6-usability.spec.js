@@ -22,7 +22,7 @@ test('O6 packaged guest release writes, reloads and respects disabled account at
   });
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
   const origin='http://127.0.0.1:'+server.address().port;
-  await page.setViewportSize({width:390,height:844});await page.goto(origin+'/');
+  await page.setViewportSize({width:390,height:844});await page.goto(origin+'/?legacy=1');
   await expect(page.getByRole('button',{name:'Connect THIEPN Account'})).toBeDisabled();
   await page.getByRole('button',{name:'New document'}).click();await page.getByLabel('Document (Markdown)').fill('Mobile academic draft');
   await expect(page.getByRole('status')).toHaveText('Saved locally');await page.reload();await expect(page.getByLabel('Document (Markdown)')).toHaveValue('Mobile academic draft');

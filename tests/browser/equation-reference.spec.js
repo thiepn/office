@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 test('equation cross-reference follows stable UUID after edit, renumber, reload, unnumber and restore',async({page})=>{
- await page.goto('/');await page.getByRole('button',{name:'New document'}).click();await page.getByLabel('Document (Markdown)').fill('Original source');await expect(page.getByRole('status')).toHaveText('Saved locally');
+ await page.goto('/?legacy=1');await page.getByRole('button',{name:'New document'}).click();await page.getByLabel('Document (Markdown)').fill('Original source');await expect(page.getByRole('status')).toHaveText('Saved locally');
  page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Upgrade to structured document'}).click();await expect(page.getByRole('status')).toHaveText('Saved locally');
  async function insert(latex){await page.getByRole('button',{name:'Insert display equation',exact:true}).click();await page.getByLabel('Equation LaTeX').fill(latex);await page.getByRole('button',{name:'Apply equation'}).click();await expect(page.getByRole('status')).toHaveText('Saved locally');}
  await page.locator('.ProseMirror > p').first().click();await page.keyboard.press('End');await insert('x=1');
