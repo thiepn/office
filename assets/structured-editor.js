@@ -305,13 +305,24 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
    contextual.hidden=!kind;if(!kind)return;
    contextLabel.textContent=kind==='table'?'Table':kind==='image'?'Image':'Selection';
    for(const item of contextCommands){item.b.hidden=item.kind!==kind;item.b.disabled=!item.original||item.original.disabled||item.original.hidden;if(item.original?.hasAttribute('aria-pressed'))item.b.setAttribute('aria-pressed',item.original.getAttribute('aria-pressed'));}
-   let pos;try{pos=editor.view.coordsAtPos(s.from);}catch{contextual.hidden=true;return;}const bounds=contextual.getBoundingClientRect(),ribbonBounds=ribbon.getBoundingClientRect();if(pos.bottom<ribbonBounds.bottom||pos.top>window.innerHeight){contextual.hidden=true;return;}
-   const x=Math.max(8,Math.min(window.innerWidth-bounds.width-8,pos.left));const y=pos.top-bounds.height-10>ribbonBounds.bottom?pos.top-bounds.height-10:Math.min(window.innerHeight-bounds.height-8,Math.max(ribbonBounds.bottom+4,pos.bottom+12));
-   contextual.style.left=x+'px';contextual.style.top=Math.max(8,y)+'px';
+   // The selection may sit underneath the sticky ribbon after automatic scroll.
+   // Anchor to the viewport when its exact rectangle is outside the usable area.
+   let pos;try{pos=editor.view.coordsAtPos(s.from);}catch{pos=editor.view.dom.getBoundingClientRect();}
+   const bounds=contextual.getBoundingClientRect(),ribbonBounds=ribbon.getBoundingClientRect();
+   const minTop=Math.max(8,Math.min(window.innerHeight-bounds.height-8,ribbonBounds.bottom+4));
+   const x=Math.max(8,Math.min(window.innerWidth-bounds.width-8,pos.left));
+   const y=pos.top-bounds.height-10>=minTop?pos.top-bounds.height-10:pos.bottom+12;
+   contextual.style.left=x+'px';contextual.style.top=Math.max(minTop,Math.min(window.innerHeight-bounds.height-8,y))+'px';
   }
-  window.addEventListener('scroll',()=>{if(active&&editor)updateContext();},{passive:true,capture:true});
+  let contextFrame=0;
+  function scheduleContext(){if(contextFrame)return;contextFrame=requestAnimationFrame(()=>{contextFrame=0;if(active&&editor)updateContext();});}
+  window.addEventListener('scroll',scheduleContext,{passive:true,capture:true});
+  doc.addEventListener('selectionchange',scheduleContext);
+  host.addEventListener('keyup',scheduleContext);
+  host.addEventListener('pointerup',scheduleContext);
+  window.addEventListener('resize',scheduleContext);
   const onWorkspaceRefresh=()=>{
-   if(!editor||!active)return;updateRuler();updateContext();
+   if(!editor||!active)return;updateRuler();scheduleContext();
    for(const {b,original} of shortcuts)b.disabled=!original||original.disabled||original.hidden;
    if(!academicPanel.hidden){const json=editor.getJSON();const text=equationInventory(json).length+' equations · '+academicIndex(json).size+' labelled structures · '+researchSources(editor).length+' sources';if(academicSummary.textContent!==text)academicSummary.textContent=text;}
   };
