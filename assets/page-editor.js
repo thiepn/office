@@ -168,7 +168,7 @@ export function pageLayoutExtension(settings,onReport){
    key,state:{init:()=>DecorationSet.empty,apply(tr,old){return tr.getMeta(key)??old.map(tr.mapping,tr.doc);}},
    props:{decorations:state=>key.getState(state)},
    view(view){
-    let raf=0,timer=0,destroyed=false,signature='',observed=new Set(),lastDoc=view.state.doc,epoch=0,scopeSignature='';
+    let raf=0,timer=0,destroyed=false,signature='',observed=new Set(),lastDoc=view.state.doc,epoch=0,scopeSignature='',layoutSignature='';
     const doc=view.dom.ownerDocument;
     const schedule=()=>{if(!destroyed&&!raf&&!timer)raf=requestAnimationFrame(measure);};
     function settle(){if(raf)cancelAnimationFrame(raf);raf=0;clearTimeout(timer);timer=setTimeout(()=>{timer=0;schedule();},160);}
@@ -181,12 +181,19 @@ export function pageLayoutExtension(settings,onReport){
     };
     function measure(){
      raf=0;if(destroyed||view.composing||timer)return;
-     const {layout,page}=settings(),base=layout??DEFAULT_LAYOUT;let p=base,sectionPage=page;const width=view.dom.clientWidth;if(!width)return;
+     const config=settings(),{layout,page}=config,base=layout??DEFAULT_LAYOUT;let p=base,sectionPage=page;const width=view.dom.clientWidth;if(!width)return;
+     layoutSignature=JSON.stringify(config);
      // Temporarily hiding or rebuilding noneditable page widgets can invalidate
      // the DOM range, especially in WebKit. Preserve only an already-focused
      // editor's current noncollapsed selection; never steal external focus.
      const retained=view.hasFocus()&&!view.state.selection.empty?view.state.selection:null;
-     function restoreSelection(){if(retained&&view.hasFocus()&&retained.eq(view.state.selection))view.focus();}
+     function restoreSelection(){
+      if(!retained||!view.hasFocus()||!retained.eq(view.state.selection))return;
+      const selection=doc.getSelection();
+      // Never overwrite a valid native range: it may be one keyboard event
+      // ahead of ProseMirror's asynchronous DOM selection synchronization.
+      if(!selection||selection.isCollapsed||!view.dom.contains(selection.anchorNode)||!view.dom.contains(selection.focusNode))view.focus();
+     }
      const scopes=[{layout:base,page}],scoped=[];let scope=0;view.state.doc.forEach((node,pos)=>{if(node.type.name==='officeSectionBreak'){const a=validateSection(node.attrs);scopes.push(a);scope++;}else scoped.push({node,pos,scope});});const mixed=scopes.length>1,maxWidth=Math.max(...scopes.map(x=>pageWidth(x.layout)));
      const mobile=width<maxWidth*96/25.4-12,paged=page.mode==='pages'&&!mobile;
      view.dom.classList.toggle('office-sections',mixed&&paged);
@@ -273,7 +280,14 @@ export function pageLayoutExtension(settings,onReport){
      restoreSelection();onReport({pages:current,oversize,splitLines,splitRows,mobile:false,paged:true});refreshTargets();
     }
     ro?.observe(view.dom);window.addEventListener('resize',schedule);view.dom.addEventListener('compositionend',settle);schedule();
-    return {update(v,previous){if(previous.doc!==v.state.doc)settle();else schedule();},destroy(){destroyed=true;clearTimeout(timer);if(raf)cancelAnimationFrame(raf);ro?.disconnect();window.removeEventListener('resize',schedule);view.dom.removeEventListener('compositionend',settle);}};
+    return {update(v,previous){
+     if(previous.doc!==v.state.doc)settle();
+     // Selection-only transactions do not alter page geometry. The resize
+     // observer handles genuine geometry changes, and settings changes
+     // explicitly invalidate layout. Avoid hiding page widgets on every
+     // Shift+Arrow keystroke, which can disrupt the native selection.
+     else if(layoutSignature!==JSON.stringify(settings()))schedule();
+    },destroy(){destroyed=true;clearTimeout(timer);if(raf)cancelAnimationFrame(raf);ro?.disconnect();window.removeEventListener('resize',schedule);view.dom.removeEventListener('compositionend',settle);}};
    }
   })];
  }});
