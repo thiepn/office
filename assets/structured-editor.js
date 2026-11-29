@@ -268,12 +268,27 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
   for(const [heading,labels] of [['Mathematics',['Insert inline equation','Insert display equation','Edit selected equation']],['Structure',['Insert academic block','Insert cross-reference']],['Sources',['Research sources','Insert citation','Edit citation']]]){
    const section=el('section');section.append(el('h3',heading));for(const label of labels){const item=proxy(label,existing(refs,label));item.b.setAttribute('aria-label','Academic: '+label);section.append(item.b);shortcuts.push(item);}academicPanel.append(section);
   }
+  // Read a native selection only when both endpoints belong to this editor.
+  // ProseMirror can update its selection asynchronously after a layout decoration.
+  function nativeTextSelection(){
+   if(!editor||!active)return null;
+   const n=doc.getSelection();
+   if(!n||n.isCollapsed||!n.anchorNode||!n.focusNode||!editor.view.dom.contains(n.anchorNode)||!editor.view.dom.contains(n.focusNode))return null;
+   try{
+    const state=editor.state,anchor=editor.view.posAtDOM(n.anchorNode,n.anchorOffset),head=editor.view.posAtDOM(n.focusNode,n.focusOffset);
+    if(anchor===head)return null;
+    const selection=TextSelection.between(state.doc.resolve(anchor),state.doc.resolve(head));
+    return !selection.empty&&selection instanceof TextSelection?selection:null;
+   }catch{return null;}
+  }
   const contextual=el('div');contextual.className='office-contextual';contextual.hidden=true;contextual.setAttribute('role','group');contextual.setAttribute('aria-label','Contextual editing');
   const contextLabel=el('span');contextLabel.className='office-context-label';contextual.append(contextLabel);const contextCommands=[];
   const textActions=[['Bold',cmd('Bold')],['Italic',cmd('Italic')],['Underline',cmd('Underline')],['Link',existing(insert,'Link')]];
   const tableActions=['Add row','Add column','Merge cells','Split cell','Delete row','Delete column'].map(n=>[n,existing(table,n)]);
   const imageActions=[['Edit image',existing(insert,'Edit selected image')]];
-  for(const [kind,actions] of [['text',textActions],['table',tableActions],['image',imageActions]])for(const [label,original] of actions){const item=proxy(label,original);item.b.setAttribute('aria-label','Context: '+label);item.kind=kind;contextCommands.push(item);contextual.append(item.b);}
+  for(const [kind,actions] of [['text',textActions],['table',tableActions],['image',imageActions]])for(const [label,original] of actions){const item=proxy(label,original);
+   if(kind==='text')item.b.addEventListener('click',()=>{const native=nativeTextSelection();if(native&&editor&&!native.eq(editor.state.selection))editor.view.dispatch(editor.state.tr.setSelection(native).setMeta('addToHistory',false));},{capture:true});
+   item.b.setAttribute('aria-label','Context: '+label);item.kind=kind;contextCommands.push(item);contextual.append(item.b);}
   contextual.addEventListener('mousedown',event=>{if(event.target.closest('button'))event.preventDefault();});panel.append(contextual);
   let scale=1;
   function updateScale(){
@@ -301,7 +316,9 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
   window.addEventListener('resize',()=>{if(active)updateScale();});
   function updateContext(){
    if(!editor||!active||blocked||composing||doc.querySelector('dialog[open]')||menuBar.querySelector('details[open]')){contextual.hidden=true;return;}
-   const s=editor.state.selection;const kind=s instanceof NodeSelection&&s.node.type.name==='officeImage'?'image':editor.isActive('table')?'table':!s.empty&&!(s instanceof NodeSelection)?'text':'';
+   const current=editor.state.selection,native=nativeTextSelection();
+   const s=native??current;
+   const kind=current instanceof NodeSelection&&current.node.type.name==='officeImage'?'image':editor.isActive('table')?'table':!s.empty&&!(s instanceof NodeSelection)?'text':'';
    contextual.hidden=!kind;if(!kind)return;
    contextLabel.textContent=kind==='table'?'Table':kind==='image'?'Image':'Selection';
    for(const item of contextCommands){item.b.hidden=item.kind!==kind;item.b.disabled=!item.original||item.original.disabled||item.original.hidden;if(item.original?.hasAttribute('aria-pressed'))item.b.setAttribute('aria-pressed',item.original.getAttribute('aria-pressed'));}
