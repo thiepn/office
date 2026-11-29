@@ -7,10 +7,20 @@ export function validatePageSettings(p){
  if(!p||typeof p!=='object'||Array.isArray(p)||Object.keys(p).sort().join('|')!=='footer|header|mode|pageNumbers'||typeof p.pageNumbers!=='boolean'||!['pages','pageless'].includes(p.mode)||['header','footer'].some(k=>typeof p[k]!=='string'||p[k].length>160||/[\x00-\x1f\x7f]/.test(p[k])))throw Error('Invalid header, footer or page settings.');
  return p;
 }
+export function imageDimensions(bytes,mime){
+ const d=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);let w=0,h=0;
+ if(mime==='png'&&bytes.length>=33&&d.getUint32(0)===0x89504e47&&d.getUint32(4)===0x0d0a1a0a&&d.getUint32(8)===13&&d.getUint32(12)===0x49484452){w=d.getUint32(16);h=d.getUint32(20);}
+ else if(mime==='jpeg'&&bytes.length>4&&bytes[0]===255&&bytes[1]===216){
+  let i=2;while(i+4<=bytes.length){if(bytes[i++]!==255)break;while(i<bytes.length&&bytes[i]===255)i++;const marker=bytes[i++];if(marker===217||marker===218||i+2>bytes.length)break;const size=d.getUint16(i);if(size<2||i+size>bytes.length)break;if([192,193,194].includes(marker)&&size>=8){h=d.getUint16(i+3);w=d.getUint16(i+5);break;}i+=size;}
+ }
+ if(!w||!h||w>6000||h>6000||w*h>12000000)throw Error('Unsupported or oversized raster image dimensions.');
+ return {w,h};
+}
+export function imageBytes(src){const m=/^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/.exec(src);if(!m||m[2].length%4||src.length>IMAGE_LIMIT)throw Error('Invalid image data.');const binary=atob(m[2]),bytes=Uint8Array.from(binary,c=>c.charCodeAt(0));return {mime:m[1],bytes,...imageDimensions(bytes,m[1])};}
+export function imageSource(bytes,mime){imageDimensions(bytes,mime);if(bytes.length>IMAGE_LIMIT*.75)throw Error('Embedded image exceeds Office limit.');let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));return 'data:image/'+mime+';base64,'+btoa(binary);}
 export function validImage(a){
  if(!a||typeof a!=='object'||Object.keys(a).sort().join('|')!=='alt|src|width'||typeof a.alt!=='string'||a.alt.length>200||/[\x00-\x1f]/.test(a.alt)||!Number.isInteger(a.width)||a.width<32||a.width>1600||typeof a.src!=='string'||a.src.length>IMAGE_LIMIT)return false;
- const m=/^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/.exec(a.src);
- return !!m&&m[2].length%4===0&&(m[1]==='png'?m[2].startsWith('iVBORw0KGgo'):m[2].startsWith('/9j/'));
+ try{imageBytes(a.src);return true;}catch{return false;}
 }
 export function validateV2Mark(m){
  if(m.type==='highlight')return !!m.attrs&&Object.keys(m.attrs).join(',')==='color'&&HIGHLIGHTS.includes(m.attrs.color);
