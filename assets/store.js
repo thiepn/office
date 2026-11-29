@@ -1,4 +1,5 @@
 import {create,revise,Conflict} from './model.js';
+import {validateSyncDocument} from './sync-contract.js';
 // Deliberately separate origin and database: no Hub records are read or migrated.
 export const DB_NAME='thiepn-standalone-office-o2';
 export function openOffice(){
@@ -24,6 +25,11 @@ export class OfficeStore {
  list(){return this.run('readonly',(s,done)=>{const req=s.getAll();req.onsuccess=()=>done(req.result);});}
  get(id){return this.run('readonly',(s,done)=>{const req=s.get(id);req.onsuccess=()=>done(req.result);});}
  add(title,body,rich){return this.run('readwrite',(s,done)=>{const doc=create(crypto.randomUUID(),title,body,new Date().toISOString(),rich);s.add(doc);done(doc);});}
+ restore(records){
+  if(!Array.isArray(records)||records.length>500)throw Error('Invalid workspace backup.');
+  const seen=new Set();for(const d of records){validateSyncDocument(d);if(seen.has(d.id))throw Error('Duplicate document ID.');seen.add(d.id);}
+  return this.run('readwrite',(s,done,fail)=>{const keys=s.getAllKeys();keys.onsuccess=()=>{try{if(keys.result.some(id=>seen.has(id)))throw Error('Backup contains an existing document ID. Nothing was restored.');for(const d of records)s.add(d);done(records.length);}catch(e){fail(e);}};});
+ }
  save(id,expected,patch){return this.run('readwrite',(s,done,fail)=>{
   const req=s.get(id);req.onsuccess=()=>{try{if(!req.result)throw new Conflict();const next=revise(req.result,expected,patch);if(next!==req.result)s.put(next);done(next);}catch(e){fail(e);}};
  });}

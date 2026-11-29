@@ -23,7 +23,7 @@ export function validateStructuredImport(rich){
  if(!preserved(rich.content,node.toJSON()))throw new Error('Structured file does not round-trip through the editor schema.');
  return rich;
 }
-export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,initialRich,onPrintTitle,onEquationExport,onBibExport,modern=false}){
+export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,initialRich,onPrintTitle,onEquationExport,onBibExport,onDocxExport,onTextExport,modern=false}){
  const doc=paper.ownerDocument;
  const el=(tag,text)=>{const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
  const button=(text,fn)=>{const b=el('button',text);b.type='button';b.addEventListener('click',fn);return b;};
@@ -152,7 +152,7 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
   const categories=new Map();
   function group(name){if(categories.has(name))return categories.get(name);const details=el('details');details.className='modern-menu';const summary=el('summary',name),items=el('div');items.className='modern-menu-items';details.append(summary,items);menuBar.append(details);categories.set(name,items);details.addEventListener('toggle',()=>{if(details.open)for(const other of menuBar.querySelectorAll('details'))if(other!==details)other.open=false;});return items;}
   const file=group('File'),edit=group('Edit'),insert=group('Insert'),format=group('Format'),table=group('Table'),refs=group('References'),view=group('View');
-  file.append(structuredExport,print,publicationButton);view.append(source,visual);controls.hidden=true;
+  file.append(structuredExport,print,publicationButton);const word=button('Download Word (.docx)',()=>{if(rich&&!blocked&&!composing)onDocxExport?.(rich);});const textFile=button('Download plain text',()=>{if(rich&&!blocked&&!composing)onTextExport?.(rich);});file.append(word,textFile);controls.classList.remove('modern-mode');controls.classList.add('modern-mode-switch');
   const outlineToggle=button('Toggle outline',()=>{outline.hidden=!outline.hidden;work.classList.toggle('outline-hidden',outline.hidden);});view.append(outlineToggle);
   const symbols={'Undo':'↶','Redo':'↷','Bold':'B','Italic':'I','Underline':'U','Strike':'S','Bullets':'• List','Numbered list':'1. List'};
   for(const b of [...tools.children]){
