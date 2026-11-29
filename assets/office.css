@@ -156,3 +156,116 @@
  .office-print-surface [data-office-page-break]{break-after:page}
  .office-print-surface p{orphans:2;widows:2}
 }
+
+/* V2 professional workspace — screen chrome only. Keep pagination and export
+   metrics independent of UI treatment. Legacy and Account workspace unaffected. */
+@media screen {
+ .office-modern {
+  --office-chrome:#ffffff;--office-canvas:#eef1f5;--office-ui-ink:#253247;
+  --office-ui-muted:#596579;--office-ui-line:#dce2eb;
+  --office-ui-hover:#e8edf5;--office-ui-active:#dce9fc;
+  --office-ui-blue:#2059b8;--office-ui-focus:#245fce;
+  font:14px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+ }
+ .office-modern :focus-visible{outline:2px solid var(--office-ui-focus);outline-offset:2px}
+ .office-modern .top{border-color:var(--office-ui-line);padding-inline:max(24px,calc((100vw - 1180px)/2));min-height:64px}
+ .office-modern .brand{font-weight:500;letter-spacing:-.035em;color:var(--office-ui-ink)}
+ .office-modern .brand-mark{background:var(--office-ui-blue);border-radius:9px}
+ .office-modern:not(.office-modern-editor) main{max-width:1180px;padding-top:30px}
+ .office-modern:not(.office-modern-editor) .hero{margin-bottom:22px;gap:16px}
+ .office-modern:not(.office-modern-editor) .hero h1{font:600 28px/1.2 system-ui,sans-serif;letter-spacing:-.035em}
+ .office-modern .hero p{font-size:13px;color:var(--office-ui-muted)}
+ .office-modern .primary{background:var(--office-ui-blue);border-color:var(--office-ui-blue);border-radius:9px}
+ .office-modern .primary:hover:not(:disabled){background:#174b9e;border-color:#174b9e}
+ .office-modern .template-gallery{background:#edf1f7;border:1px solid #e4e8ef;border-radius:14px;padding:20px 24px}
+ .office-modern .template-gallery h2{font-size:14px;font-weight:600;letter-spacing:-.01em}
+ .office-modern .template-card{gap:10px;font-weight:500}
+ .office-modern .template-preview{border-radius:7px;box-shadow:0 2px 5px #26375012;transition:box-shadow .15s,border-color .15s}
+ .office-modern .template-card:hover .template-preview{border:1px solid var(--office-ui-blue);box-shadow:0 0 0 2px #2059b820,0 5px 14px #26375012}
+ .office-modern .toolbar{gap:8px;padding:12px 0}
+ .office-modern .toolbar input[type=search]{border-radius:10px;background:white;border-color:var(--office-ui-line);padding:10px 15px}
+ .office-modern .toolbar select,.office-modern .tabs button{border-color:var(--office-ui-line);border-radius:8px}
+ .office-modern .tabs button[aria-pressed=true]{background:var(--office-ui-active);color:var(--office-ui-blue);border-color:transparent}
+ .office-modern .library{border-color:var(--office-ui-line);border-radius:12px}
+ .office-modern .doc{border-color:#e9edf2;min-height:76px;padding:15px 20px}
+ .office-modern .doc-main a{font-weight:600;letter-spacing:-.015em}
+ .office-modern .doc-main small{font-size:12px;color:var(--office-ui-muted)}
+ .office-modern .doc:hover{background:#f9fbff}
+ .office-modern .library.document-grid .doc{border-color:var(--office-ui-line);box-shadow:0 1px 3px #26375009}
+ .office-modern .library.document-grid .doc:hover{border-color:#adc5e8;box-shadow:0 4px 14px #2637500b}
+ .office-modern .document-menu summary:hover,.office-modern .document-menu-items button:hover,.office-modern .library-file-items button:hover,.office-modern .library-file-items a:hover{background:var(--office-ui-hover)}
+ .office-modern-editor{background:var(--office-canvas)}
+ .office-modern-editor .editor-top{min-height:64px;padding:8px 20px 7px;border:0;gap:12px}
+ .office-modern-editor .document-back{width:40px;height:42px;border-radius:9px;background:#e6edf9;color:var(--office-ui-blue)}
+ .office-modern-editor .document-back:hover{background:var(--office-ui-active)}
+ .office-modern-editor .title-input{font:500 19px/1.25 system-ui,sans-serif;letter-spacing:-.025em;border-radius:5px}
+ .office-modern-editor .document-title-box .status{font-size:11px;color:var(--office-ui-muted);min-height:16px}
+ .office-modern-editor .document-title-box .status[data-error=true]{color:var(--danger)}
+ .office-modern-editor .editor-actions .primary{min-height:34px;padding:6px 17px;font-size:13px}
+ .office-modern-editor .visual-note{font-size:11px;padding:3px 20px;color:var(--office-ui-muted);background:var(--office-chrome)}
+ .office-modern-editor .modern-mode-switch{padding:2px 20px 5px;gap:4px;background:var(--office-chrome)}
+ .office-modern-editor .modern-mode-switch button{font-size:11px;border-radius:5px;padding:4px 9px;background:transparent}
+ .office-modern-editor .modern-mode-switch button[aria-pressed=true]{background:var(--office-ui-active);color:var(--office-ui-blue)}
+ .office-modern-editor .modern-authoring .office-ribbon{position:sticky;top:0;z-index:10;padding:0 16px 8px;background:var(--office-chrome);box-shadow:0 1px 0 var(--office-ui-line),0 3px 10px #26375008;gap:5px}
+ .office-modern-editor .modern-menu-bar{gap:2px;padding:0 2px}
+ .office-modern-editor .modern-menu summary{font-size:13px;padding:5px 9px;border-radius:5px;color:var(--office-ui-ink)}
+ .office-modern-editor .modern-menu summary:hover,.office-modern-editor .modern-menu[open] summary{background:var(--office-ui-hover)}
+ .office-modern-editor .modern-menu-items{min-width:222px;padding:6px;border-color:var(--office-ui-line);border-radius:9px;box-shadow:0 12px 30px #25324724,0 2px 6px #25324710}
+ .office-modern-editor .modern-menu-items button{min-height:34px;padding:7px 11px;border-radius:5px;line-height:1.35}
+ .office-modern-editor .modern-menu-items button:hover:not(:disabled){background:var(--office-ui-hover)}
+ .office-modern-editor .modern-menu-items button[aria-pressed=true]{background:var(--office-ui-active);color:var(--office-ui-blue)}
+ .office-modern-editor .modern-toolbar{background:#f0f3f8;border:1px solid #e5eaf2;border-radius:9px;padding:4px 7px;gap:2px;min-width:0}
+ .office-modern-editor .modern-toolbar button{width:auto;min-width:32px;height:34px;padding:5px 7px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;color:var(--office-ui-ink)}
+ .office-modern-editor .modern-toolbar button:hover:not(:disabled){background:var(--office-ui-hover)}
+ .office-modern-editor .modern-toolbar button[aria-pressed=true]{background:var(--office-ui-active);color:var(--office-ui-blue)}
+ .office-modern-editor .modern-toolbar button:disabled{opacity:.38}
+ .office-modern-editor .modern-toolbar label{padding:0 2px;gap:4px;color:var(--office-ui-muted)}
+ .office-modern-editor .modern-toolbar label span{font-size:10px}
+ .office-modern-editor .modern-toolbar select{height:32px;min-height:32px;padding:3px 4px;border-radius:5px;color:var(--office-ui-ink)}
+ .office-modern-editor .modern-toolbar select:hover{background:var(--office-ui-hover)}
+ .office-modern-editor .modern-toolbar select[aria-label="Paragraph style"]{width:110px}
+ .office-modern-editor .modern-toolbar select[aria-label="Font family"]{max-width:118px}
+ .office-modern-editor .modern-toolbar select[aria-label="Font size"]{max-width:68px}
+ .office-modern-editor .modern-toolbar label:has(select[aria-label="Font family"]),.office-modern-editor .modern-toolbar label:has(select[aria-label="Text color"]),.office-modern-editor .modern-toolbar select[aria-label="Paragraph style"]{border-left:1px solid #d7dfeb;padding-left:6px;margin-left:3px}
+ .office-modern-editor .modern-authoring .visual-work{background:var(--office-canvas);grid-template-columns:216px minmax(0,1fr);min-height:70vh}
+ .office-modern-editor .modern-authoring .visual-work.outline-hidden{grid-template-columns:minmax(0,1fr)}
+ .office-modern-editor .modern-authoring .document-outline{position:sticky;top:106px;padding:24px 12px 20px;max-height:calc(100vh - 120px);overflow:auto;color:var(--office-ui-muted)}
+ .office-modern-editor .document-outline h2{font:600 12px/1.4 system-ui,sans-serif;color:var(--office-ui-ink);margin:0 8px 12px}
+ .office-modern-editor .document-outline p{font-size:12px;margin:0 8px;line-height:1.5}
+ .office-modern-editor .outline-heading{background:transparent;border-radius:5px;color:var(--office-ui-muted);font-size:12px;min-height:29px;padding-block:5px}
+ .office-modern-editor .outline-heading:hover{background:#e0e6ef;color:var(--office-ui-blue)}
+ .office-modern-editor .outline-heading:focus-visible{background:var(--office-ui-active)}
+ .office-modern-editor .outline-heading[data-level="4"]{padding-inline-start:40px}
+ .office-modern-editor .outline-heading[data-level="5"]{padding-inline-start:50px}
+ .office-modern-editor .outline-heading[data-level="6"]{padding-inline-start:60px}
+ .office-modern-editor .visual-page-frame{background:var(--office-canvas);padding:26px 24px 40px}
+ .office-modern-editor .visual-page.office-paged{border-color:#d3d9e3;box-shadow:0 2px 7px #25324712}
+ .office-modern-editor .office-page-gap{background:var(--office-canvas);border-color:#d3d9e3}
+ .office-modern-editor .office-page-status{background:var(--office-canvas);font-size:12px;color:var(--office-ui-muted);padding:8px 16px}
+ .office-modern-editor .document-info-panel{border-color:var(--office-ui-line);padding:12px 22px}
+ .office-modern-editor .office-equation-dialog{border:1px solid var(--office-ui-line);border-radius:14px;box-shadow:0 16px 54px #25324730;padding:24px}
+ .office-modern-editor .office-equation-dialog::backdrop{background:#25324766}
+ @media(max-width:850px){
+  .office-modern-editor .modern-authoring .visual-work{grid-template-columns:minmax(0,1fr)}
+  .office-modern-editor .modern-authoring .document-outline{position:static;max-height:120px;padding:8px 14px}
+  .office-modern-editor .modern-authoring .office-ribbon{position:relative;padding:2px 10px 7px}
+  .office-modern-editor .visual-page-frame{padding:12px}
+  .office-modern-editor .modern-toolbar{border-radius:8px;gap:2px}
+  .office-modern-editor .modern-menu-items{max-width:calc(100vw - 24px)}
+ }
+ @media(max-width:680px){
+  .office-modern .top{padding-inline:14px}
+  .office-modern:not(.office-modern-editor) main{padding:20px 12px}
+  .office-modern .template-gallery{padding:14px}
+  .office-modern .doc{padding:14px}
+  .office-modern-editor .editor-top{padding:7px 12px;gap:8px;min-height:56px}
+  .office-modern-editor .document-back{width:34px;height:36px}
+  .office-modern-editor .title-input{font-size:16px}
+  .office-modern-editor .visual-note{padding-inline:12px}
+  .office-modern-editor .modern-mode-switch{padding-inline:12px}
+  .office-modern-editor .modern-menu summary{padding-inline:6px}
+  .office-modern-editor .modern-toolbar button{min-width:34px;height:36px}
+  .office-modern-editor .modern-toolbar label{padding:0 2px}
+ }
+ @media(prefers-reduced-motion:reduce){.office-modern .template-preview{transition:none}}
+}
