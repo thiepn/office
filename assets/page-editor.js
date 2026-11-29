@@ -201,6 +201,24 @@ export function pageLayoutExtension(settings,onReport){
      const scopedKey=mixed?JSON.stringify(scoped.map(x=>[x.pos,x.node.nodeSize,x.scope,x.node.attrs?.officeIndent??0,x.node.attrs?.officeRightIndent??0]))+JSON.stringify(scopes):'';
      if(scopeSignature!==scopedKey){scopeSignature=scopedKey;signature='';view.dispatch(view.state.tr.setMeta(key,DecorationSet.create(view.state.doc,scopeDecorations)).setMeta('addToHistory',false));restoreSelection();schedule();return;}
      view.dom.classList.toggle('office-paged',paged);
+     // A blank single paragraph must remain a normal editable DOM target.
+     // WebKit can place the caret outside the paragraph when it is sandwiched
+     // between noneditable page widgets. Paint the blank sheet with CSS
+     // instead; switch to real pagination decorations when content is entered.
+     const emptySheet=paged&&!mixed&&view.state.doc.childCount===1&&view.state.doc.firstChild.type.name==='paragraph'&&view.state.doc.firstChild.content.size===0;
+     view.dom.classList.toggle('office-empty-sheet',emptySheet);
+     if(emptySheet){
+      view.dom.style.setProperty('--office-empty-sheet-height',pageHeight(base)+'mm');
+      view.dom.dataset.officeEmptyHeader=page.header;
+      view.dom.dataset.officeEmptyFooter=page.footer+(page.pageNumbers?(page.footer?' · 1':'1'):'');
+      lastDoc=view.state.doc;
+      if(signature!=='empty-sheet'){
+       signature='empty-sheet';view.dispatch(view.state.tr.setMeta(key,DecorationSet.empty).setMeta('addToHistory',false));
+      }
+      onReport({pages:1,oversize:0,mobile:false,paged:true});refreshTargets();return;
+     }
+     view.dom.style.removeProperty('--office-empty-sheet-height');
+     delete view.dom.dataset.officeEmptyHeader;delete view.dom.dataset.officeEmptyFooter;
      if(!paged){
       if(signature!=='continuous'){signature='continuous';view.dispatch(view.state.tr.setMeta(key,DecorationSet.create(view.state.doc,scopeDecorations)).setMeta('addToHistory',false));}
       restoreSelection();onReport({pages:0,oversize:0,mobile,paged:false});refreshTargets();return;

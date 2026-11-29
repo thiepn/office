@@ -9,6 +9,23 @@ async function create(page){
  await expect(editor).toBeFocused();
  return editor;
 }
+test('settled blank page accepts native typing and subsequent decorated-page edits',async({page})=>{
+ await page.setViewportSize({width:1440,height:960});
+ const editor=await create(page);
+ await expect(editor).toHaveClass(/office-empty-sheet/);
+ await expect(editor.locator('[data-office-layout]')).toHaveCount(0);
+ await editor.locator('p').first().click({position:{x:4,y:8}});
+ await page.keyboard.type('First');
+ await expect(editor.locator('p').first()).toHaveText('First');
+ await expect(editor.locator('[data-office-layout=first]')).toHaveCount(1);
+ await expect(editor.locator('[data-office-layout=last]')).toHaveCount(1);
+ await page.keyboard.press('Control+End');
+ await page.keyboard.type(' second');
+ await expect(editor.locator('p').first()).toHaveText('First second');
+ await expect(page.getByRole('status')).toHaveText('Saved locally');
+ await page.reload();
+ await expect(editor.locator('p').first()).toHaveText('First second');
+});
 test('V2 default guest WYSIWYG writes, formats, reloads and stays light',async({page},testInfo)=>{
  await page.setViewportSize({width:1440,height:960});await page.emulateMedia({colorScheme:'dark'});await page.goto('/');
  await expect(page.getByRole('heading',{name:'Your documents'})).toBeVisible();await page.screenshot({path:testInfo.outputPath('v2-library.png'),fullPage:true});

@@ -367,3 +367,18 @@
  .office-ruler:has(input:focus-visible){outline:2px solid var(--office-ui-focus);outline-offset:2px}
 }
 @media print{.office-image-dialog,.office-table-dialog,.office-find-dialog{display:none!important}}
+
+/* A single empty page has no noneditable children that can trap a native caret. */
+@media screen {
+ .modern-authoring .visual-page.office-paged.office-empty-sheet {
+  position:relative;min-height:var(--office-empty-sheet-height,297mm)!important;
+  padding:var(--office-margin,20mm);
+ }
+ .office-empty-sheet::before,.office-empty-sheet::after {
+  position:absolute;left:var(--office-margin,20mm);right:var(--office-margin,20mm);
+  pointer-events:none;user-select:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font:9pt/1.3 Arial,sans-serif;color:#5f6368;
+ }
+ .office-empty-sheet::before {content:attr(data-office-empty-header);top:calc(var(--office-margin,20mm) - 24px)}
+ .office-empty-sheet::after {content:attr(data-office-empty-footer);bottom:14px}
+}
