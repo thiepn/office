@@ -35,3 +35,15 @@ p2=output("pdftotext","-f","2","-l","2",str(section),"-")
 assert "SECTION ONE" in p1 and "SECTION TWO" not in p1
 assert "SECTION TWO" in p2 and "SECTION TWO HEADER" in p2 and "SECOND FOOTER" in p2
 print("PASS: actual paragraph text, repeated table headers, row order and mixed A4/Letter PDF geometry")
+
+for stem in ("v2-line-pagination", "v2-row-pagination"):
+    baseline = stem + ".pdf"
+    for zoom in (75, 125):
+        variant = f"{stem}-zoom-{zoom}.pdf"
+        assert pages(variant) == pages(baseline), (variant, "physical page count changed")
+        assert re.sub(r"\s+", " ", text(variant)).strip() == re.sub(r"\s+", " ", text(baseline)).strip(), (variant, "text changed")
+        def sizes(name):
+            info = output("pdfinfo", "-f", "1", "-l", str(pages(name)), str(artifact(name)))
+            return re.findall(r"Page\s+\d+\s+size:\s+([\d.]+)\s+x\s+([\d.]+)", info)
+        assert sizes(variant) and sizes(variant) == sizes(baseline), (variant, "page geometry changed")
+print("PASS: actual multipage paragraph/table PDF text, page counts and physical geometry are invariant at 75%, 100% and 125% zoom")
