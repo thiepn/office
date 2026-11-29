@@ -1,7 +1,7 @@
 import {Extension,Mark,Node} from '@tiptap/core';
 import {Plugin,PluginKey,NodeSelection} from '@tiptap/pm/state';
 import {Decoration,DecorationSet} from '@tiptap/pm/view';
-import {HIGHLIGHTS,validImage,pageHeight,PAGE_LIMIT,IMAGE_LIMIT,V2_FONT_NAMES,validPointSize,validFootnote} from './page-format.js';
+import {HIGHLIGHTS,validImage,pageHeight,PAGE_LIMIT,IMAGE_LIMIT,V2_FONT_NAMES,validPointSize,validFootnote,validateSection} from './page-format.js';
 import {pageWidth,DEFAULT_LAYOUT} from './authoring-format.js';
 
 export const OfficeImage=Node.create({
@@ -14,6 +14,11 @@ export const OfficePageBreak=Node.create({
  name:'officePageBreak',group:'block',atom:true,selectable:true,
  parseHTML(){return [{tag:'div[data-office-page-break]'}];},
  renderHTML(){return ['div',{'data-office-page-break':'',role:'separator','aria-label':'Page break'},'Page break'];}
+});
+export const OfficeSectionBreak=Node.create({
+ name:'officeSectionBreak',group:'block',atom:true,selectable:true,
+ addAttributes(){return {layout:{default:null},page:{default:null}};},
+ renderHTML({node}){const a=validateSection(node.attrs);return ['div',{'data-office-section-break':'',role:'separator','aria-label':'Section break'},'Section break · '+a.layout.paper+' · '+a.layout.orientation+' · '+a.layout.margin+' mm'];}
 });
 export const OfficeFootnote=Node.create({
  name:'officeFootnote',group:'inline',inline:true,atom:true,selectable:true,marks:'',
@@ -160,7 +165,7 @@ export function pageLayoutExtension(settings,onReport){
    key,state:{init:()=>DecorationSet.empty,apply(tr,old){return tr.getMeta(key)??old.map(tr.mapping,tr.doc);}},
    props:{decorations:state=>key.getState(state)},
    view(view){
-    let raf=0,timer=0,destroyed=false,signature='',observed=new Set(),lastDoc=view.state.doc,epoch=0;
+    let raf=0,timer=0,destroyed=false,signature='',observed=new Set(),lastDoc=view.state.doc,epoch=0,scopeSignature='';
     const doc=view.dom.ownerDocument;
     const schedule=()=>{if(!destroyed&&!raf&&!timer)raf=requestAnimationFrame(measure);};
     function settle(){if(raf)cancelAnimationFrame(raf);raf=0;clearTimeout(timer);timer=setTimeout(()=>{timer=0;schedule();},160);}
@@ -173,24 +178,30 @@ export function pageLayoutExtension(settings,onReport){
     };
     function measure(){
      raf=0;if(destroyed||view.composing||timer)return;
-     const {layout,page}=settings(),p=layout??DEFAULT_LAYOUT,width=view.dom.clientWidth;if(!width)return;
-     const mobile=width<pageWidth(p)*96/25.4-12,paged=page.mode==='pages'&&!mobile;
+     const {layout,page}=settings(),base=layout??DEFAULT_LAYOUT;let p=base,sectionPage=page;const width=view.dom.clientWidth;if(!width)return;
+     const scopes=[{layout:base,page}],scoped=[];let scope=0;view.state.doc.forEach((node,pos)=>{if(node.type.name==='officeSectionBreak'){const a=validateSection(node.attrs);scopes.push(a);scope++;}else scoped.push({node,pos,scope});});const mixed=scopes.length>1,maxWidth=Math.max(...scopes.map(x=>pageWidth(x.layout)));
+     const mobile=width<maxWidth*96/25.4-12,paged=page.mode==='pages'&&!mobile;
+     view.dom.classList.toggle('office-sections',mixed&&paged);
+     const scopeDecorations=mixed?scoped.map(({node,pos,scope})=>{const p=scopes[scope].layout,content=pageWidth(p)-2*p.margin,a=node.attrs??{},indent=Number(a.officeIndent??0),right=Number(a.officeRightIndent??0);return Decoration.node(pos,pos+node.nodeSize,{'data-office-section':'s'+scope,style:'--office-section-width:'+pageWidth(p)+'mm;--office-section-margin:'+p.margin+'mm;--office-section-content:'+content+'mm;--office-section-left:'+indent+'pt;--office-section-right:'+right+'pt;'});}):[];
+     const scopedKey=mixed?JSON.stringify(scoped.map(x=>[x.pos,x.node.nodeSize,x.scope,x.node.attrs?.officeIndent??0,x.node.attrs?.officeRightIndent??0]))+JSON.stringify(scopes):'';
+     if(scopeSignature!==scopedKey){scopeSignature=scopedKey;signature='';view.dispatch(view.state.tr.setMeta(key,DecorationSet.create(view.state.doc,scopeDecorations)).setMeta('addToHistory',false));schedule();return;}
      view.dom.classList.toggle('office-paged',paged);
      if(!paged){
-      if(signature!=='continuous'){signature='continuous';view.dispatch(view.state.tr.setMeta(key,DecorationSet.empty).setMeta('addToHistory',false));}
+      if(signature!=='continuous'){signature='continuous';view.dispatch(view.state.tr.setMeta(key,DecorationSet.create(view.state.doc,scopeDecorations)).setMeta('addToHistory',false));}
       onReport({pages:0,oversize:0,mobile,paged:false});refreshTargets();return;
      }
-     const mm=96/25.4,margin=p.margin*mm,capacity=pageHeight(p)*mm-2*margin;
+     const mm=96/25.4;let margin=p.margin*mm,capacity=pageHeight(p)*mm-2*margin;
      const list=[];let used=0,current=1,oversize=0,splitLines=0,splitRows=0;
      function label(text,cls,inline=false){const el=doc.createElement(inline?'span':'div');el.className=cls;el.textContent=text;return el;}
-     function widget(pos,type,height,num,kind='block',table=null){
-      const h=Math.max(0,Math.round(height*10)/10),id=[pos,type,kind,h,num,page.header,page.footer,page.pageNumbers,table?.headers.length??0,table?.headerHeight??0].join('|');
+     function widget(pos,type,height,num,kind='block',table=null,nextScope=null){
+      const before={layout:p,page:sectionPage},after=nextScope??before,marginBefore=before.layout.margin*mm,marginAfter=after.layout.margin*mm;
+      const h=Math.max(0,Math.round(height*10)/10),id=[pos,type,kind,h,num,before,after,table?.headers.length??0,table?.headerHeight??0].join('|');
       list.push({pos,id,type,make:()=>{
-       const inline=kind==='line',el=doc.createElement(inline?'span':'div');el.dataset.officeLayout=type;el.dataset.officeContinuation=kind;el.contentEditable='false';el.setAttribute('aria-hidden','true');el.className='office-layout-widget office-layout-'+type+' office-continuation-'+kind;el.style.height=h+'px';
-       if(type==='first')el.append(label(page.header,'office-page-header',inline));
+       const inline=kind==='line',el=doc.createElement(inline?'span':'div');el.dataset.officeLayout=type;el.dataset.officeContinuation=kind;el.contentEditable='false';el.setAttribute('aria-hidden','true');el.className='office-layout-widget office-layout-'+type+' office-continuation-'+kind;el.style.height=h+'px';if(mixed){el.style.setProperty('--office-section-width',pageWidth(before.layout)+'mm');el.style.setProperty('--office-section-content',(pageWidth(before.layout)-2*before.layout.margin)+'mm');el.style.setProperty('--office-gap-margin',before.layout.margin+'mm');el.style.setProperty('--office-next-margin',after.layout.margin+'mm');}
+       if(type==='first')el.append(label(after.page.header,'office-page-header',inline));
        if(type==='gap'||type==='last'){
-        const foot=label(page.footer,'office-page-footer',inline);if(page.pageNumbers)foot.append(label(String(num),'office-page-number',inline));el.append(foot);
-        if(type==='gap')el.append(label('','office-page-gap',inline),label(page.header,'office-page-header',inline));
+        const foot=label(before.page.footer,'office-page-footer',inline);if(before.page.pageNumbers)foot.append(label(String(num),'office-page-number',inline));el.append(foot);
+        if(type==='gap')el.append(label('','office-page-gap',inline),label(after.page.header,'office-page-header',inline));
        }
        if(kind!=='row')return el;
        const row=doc.createElement('tr');row.dataset.officeLayout='row';row.className='office-layout-row';row.contentEditable='false';row.setAttribute('aria-hidden','true');
@@ -205,8 +216,9 @@ export function pageLayoutExtension(settings,onReport){
       view.state.doc.forEach((node,pos)=>{const el=view.nodeDOM(pos);if(el?.nodeType===1)blocks.push({node,pos,el,h:boxHeight(el)});});
       for(let i=0;i<blocks.length;i++){
        const b=blocks[i],type=b.node.type.name;
+       if(type==='officeSectionBreak'){const a=validateSection(b.node.attrs);if(current<PAGE_LIMIT){widget(b.pos+b.node.nodeSize,'gap',Math.max(0,capacity-used)+margin+a.layout.margin*mm+GAP,current,'block',null,a);current++;p=a.layout;sectionPage=a.page;margin=p.margin*mm;capacity=pageHeight(p)*mm-2*margin;used=0;}else oversize++;continue;}
        if(type==='officePageBreak'){nextPage(b.pos+b.node.nodeSize);continue;}
-       const next=blocks[i+1],keep=type==='heading'&&next&&next.node.type.name!=='officePageBreak'?Math.min(next.h,capacity):0;
+       const next=blocks[i+1],keep=type==='heading'&&next&&!['officePageBreak','officeSectionBreak'].includes(next.node.type.name)?Math.min(next.h,capacity):0;
        if(type==='paragraph'&&used+b.h>capacity+EPS){
         const lines=paragraphLines(view,b.node,b.pos,b.el);
         if(lines){
@@ -246,9 +258,9 @@ export function pageLayoutExtension(settings,onReport){
      }finally{view.dom.classList.remove('office-measuring');}
      widget(view.state.doc.content.size,'last',Math.max(0,capacity-used)+margin,current);
      // Include the document identity: same geometry after an edit must refresh header clones.
-     const nextSig=JSON.stringify(list.map(x=>x.id));const changed=lastDoc!==view.state.doc;lastDoc=view.state.doc;
+     const nextSig=JSON.stringify(list.map(x=>x.id));const changed=lastDoc!==view.state.doc;lastDoc=view.state.doc;if(changed)epoch++;
      if(signature!==nextSig||changed){
-      signature=nextSig;view.dispatch(view.state.tr.setMeta(key,DecorationSet.create(view.state.doc,list.map(x=>Decoration.widget(x.pos,x.make,{side:x.type==='last'?1:-1,key:x.id+':'+epoch,ignoreSelection:true,marks:[]})))).setMeta('addToHistory',false));
+      signature=nextSig;view.dispatch(view.state.tr.setMeta(key,DecorationSet.create(view.state.doc,[...scopeDecorations,...list.map(x=>Decoration.widget(x.pos,x.make,{side:x.type==='last'?1:-1,key:x.id+':'+epoch,ignoreSelection:true,marks:[]}))])).setMeta('addToHistory',false));
      }
      onReport({pages:current,oversize,splitLines,splitRows,mobile:false,paged:true});refreshTargets();
     }

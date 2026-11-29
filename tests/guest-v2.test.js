@@ -41,3 +41,10 @@ test('guest footnotes retain identity in native format and generate native Word 
  assert.equal(validateRich(r,true),r);assert.throws(()=>validateRich(r));assert.throws(()=>validateRich({...r,content:{type:'doc',content:[{type:'paragraph',content:[n,n]}]}},true),/duplicate footnote/);
  const zip=await readWordPackage(exportWord(r));assert.match(await zip.get('word/document.xml'),/w:footnoteReference w:id="1"/);assert.match(await zip.get('word/footnotes.xml'),/A source &amp; explanation\./);
 });
+
+test('guest sections are strictly validated and excluded from V1 and unsupported Word interchange',()=>{
+ const a={layout:{paper:'Letter',orientation:'landscape',margin:25},page:{...PAGE_DEFAULTS,header:'Section B'}};
+ const r={version:2,originalMarkdown:'',page:{...PAGE_DEFAULTS},content:{type:'doc',content:[{type:'paragraph'},{type:'officeSectionBreak',attrs:a},{type:'paragraph'}]}};
+ assert.equal(validateRich(r,true),r);assert.throws(()=>validateRich(r));assert.throws(()=>validateRich({...r,content:{type:'doc',content:[{type:'officeSectionBreak',attrs:{...a,layout:{...a.layout,margin:999}}}]}},true),/Invalid page layout/);
+ assert.throws(()=>exportWord(r),/Unsupported block officeSectionBreak/);
+});

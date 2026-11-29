@@ -133,3 +133,13 @@
 .visual-page .office-layout-row .office-repeat-header{margin:0!important;table-layout:fixed;max-width:100%;border-collapse:collapse}
 .office-paged .tableWrapper{overflow:visible!important}
 @media print{.office-layout-row,.office-repeat-header,.office-continuation-line{display:none!important}.office-modern-editor .visual-page p{orphans:2;widows:2}.office-modern-editor .visual-page h1,.office-modern-editor .visual-page h2,.office-modern-editor .visual-page h3,.office-modern-editor .visual-page h4,.office-modern-editor .visual-page h5,.office-modern-editor .visual-page h6{break-after:avoid-page}.office-modern-editor .visual-page .tableWrapper{overflow:visible!important;break-inside:auto!important}.office-modern-editor .visual-page table{break-inside:auto!important}.office-modern-editor .visual-page tr:not(.office-layout-row){break-inside:avoid}}
+
+.visual-page [data-office-section-break]{border-top:1px dashed #aab4c1;text-align:center;color:#5f6368;font-size:10px;padding:4px}
+.office-paged [data-office-section-break]{height:0!important;margin:0!important;border:0!important;padding:0!important;overflow:hidden}
+.office-sections.visual-page.office-paged{padding:0!important}
+.office-sections>[data-office-section]{width:calc(var(--office-section-content) - var(--office-section-left,0pt) - var(--office-section-right,0pt));max-width:calc(100% - 2 * var(--office-section-margin));margin-left:calc((100% - var(--office-section-content))/2 + var(--office-section-left,0pt))!important;margin-right:calc((100% - var(--office-section-content))/2 + var(--office-section-right,0pt))!important;box-sizing:border-box}
+.office-sections>img[data-office-section]{width:auto;max-width:min(var(--office-section-content),100%);margin-inline:auto!important}
+.office-sections>.office-layout-widget{width:var(--office-section-content);max-width:100%;margin-inline:auto!important}
+.office-sections>.office-layout-widget .office-page-gap{left:calc(-1 * var(--office-gap-margin,20mm));right:calc(-1 * var(--office-gap-margin,20mm));bottom:var(--office-next-margin,20mm)}
+.office-sections>.office-layout-widget .office-page-footer{bottom:calc(var(--office-next-margin,20mm) + 36px)}
+@media print{.office-modern-editor .visual-page>[data-office-section]{width:auto!important;max-width:100%!important;margin-left:var(--office-section-left,0pt)!important;margin-right:var(--office-section-right,0pt)!important}.office-modern-editor .visual-page>[data-office-section-break]{display:none!important}.office-modern-editor .visual-page img[data-office-section]{width:auto!important;margin-inline:auto!important}}

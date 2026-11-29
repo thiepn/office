@@ -89,3 +89,13 @@ test('V2 long table splits at row boundaries and repeats header without persisti
  const record=await page.evaluate(async id=>{const {openOffice}=await import('/assets/store.js');const s=await openOffice();const d=await s.get(id);s.db.close();return d;},id);expect(record.revision).toBe(0);expect(record.rich.content.content[0].content).toHaveLength(46);
  await page.screenshot({path:testInfo.outputPath('v2-row-pagination.png'),fullPage:true});
 });
+
+test('V2 section-specific layout persists and derives named print pages without storing widgets',async({page},testInfo)=>{
+ const editor=await create(page);await editor.fill('SECTION ONE');await expect(page.getByRole('status')).toHaveText('Saved locally');await editor.locator('p').first().click();
+ await menu(page,'Insert');await page.getByRole('button',{name:'Section break after block'}).click();
+ const dialog=page.getByRole('dialog',{name:'Section settings'});await dialog.getByLabel('Section paper size').selectOption('Letter');await dialog.getByLabel('Section orientation').selectOption('landscape');await dialog.getByLabel('Section margins').selectOption('25');await dialog.getByLabel('Section header').fill('SECTION TWO HEADER');await dialog.getByLabel('Section footer').fill('SECOND FOOTER');await dialog.getByLabel('Section page numbers').check();await dialog.getByRole('button',{name:'Apply section'}).click();
+ await editor.locator(':scope > p').last().click();await page.keyboard.insertText('SECTION TWO');await expect(page.getByRole('status')).toHaveText('Saved locally');await expect(editor.locator('[data-office-section-break]')).toHaveCount(1);
+ await expect(editor.locator('[data-office-section=s1]')).toContainText('SECTION TWO');await expect.poll(()=>page.locator('style[data-office-print]').textContent()).toContain('@page officeSection1 { size: Letter landscape; margin: 25mm;');
+ await page.reload();await expect(editor.locator('[data-office-section=s1]')).toContainText('SECTION TWO');await expect(editor.locator('[data-office-section-break]')).toHaveCount(1);
+ await page.screenshot({path:testInfo.outputPath('v2-section-layout.png'),fullPage:true});
+});

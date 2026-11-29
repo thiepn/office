@@ -1,4 +1,4 @@
-import {FONTS,COLORS} from './authoring-format.js';
+import {FONTS,COLORS,validateLayout} from './authoring-format.js';
 // Guest-only document format V2; no arbitrary HTML, CSS, URLs or executable image types.
 export const PAGE_DEFAULTS=Object.freeze({header:'',footer:'',pageNumbers:false,mode:'pages'});
 export const PAGE_LIMIT=1000;
@@ -42,3 +42,11 @@ export function validParagraphValue(k,v){return Object.hasOwn(PARAGRAPH_LIMITS,k
 export const FOOTNOTE_LIMIT=256;
 export function validFootnote(a){return !!a&&typeof a==='object'&&Object.keys(a).sort().join('|')==='id|text'&&typeof a.id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(a.id)&&typeof a.text==='string'&&a.text.trim().length>0&&a.text.length<=2000&&!/[\x00-\x08\x0b-\x1f\x7f]/.test(a.text);}
 export function footnoteIndex(root){const notes=new Map();function visit(n){if(n.type==='officeFootnote'){if(!validFootnote(n.attrs)||notes.has(n.attrs.id)||notes.size>=FOOTNOTE_LIMIT)throw Error('Invalid or duplicate footnote, or note limit exceeded.');notes.set(n.attrs.id,{...n.attrs,number:notes.size+1});}for(const c of n.content??[])visit(c);}visit(root);return notes;}
+
+export const SECTION_LIMIT=32;
+export function validateSection(a){
+ if(!a||typeof a!=='object'||Object.keys(a).sort().join('|')!=='layout|page')throw Error('Invalid section settings.');
+ validateLayout(a.layout);validatePageSettings(a.page);
+ if(a.page.mode!=='pages')throw Error('Section settings require page mode.');
+ return a;
+}
