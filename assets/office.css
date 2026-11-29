@@ -351,3 +351,13 @@
  .office-modern-editor .visual-page-frame{--office-view-scale:1!important}
  .office-modern-editor .visual-page-frame>div:has(>.ProseMirror){zoom:1!important;min-width:0!important}
 }
+
+@media screen{
+ .office-image-dialog .office-image-preview{display:block;max-width:100%;max-height:230px;height:auto;object-fit:contain;margin:14px auto;background:#f2f5f9}
+ .office-image-dialog label,.office-table-dialog label{margin:10px 0;font-size:13px}
+ .office-image-dialog input[type=range]{width:100%;accent-color:#2059b8;min-height:28px}
+ .office-image-dialog button,.office-table-dialog button{margin:6px 6px 0 0;min-height:34px}
+ .office-image-dialog button:first-of-type,.office-table-dialog button:first-of-type{background:#2059b8;border-color:#2059b8;color:#fff}
+ .office-ruler:has(input:focus-visible){outline:2px solid var(--office-ui-focus);outline-offset:2px}
+}
+@media print{.office-image-dialog,.office-table-dialog,.office-find-dialog{display:none!important}}
