@@ -79,17 +79,91 @@ export async function rasterizeImage(file,document){
  }finally{URL.revokeObjectURL(url);}
 }
 const key=new PluginKey('officePageLayout');
-// A single editable ProseMirror document. Decoration widgets reserve real measured page gaps;
-// they are derived display state, never persisted or inserted into the user's content.
+const number=v=>Number.parseFloat(v)||0;
+const GAP=22,EPS=1.5;
+// DOM measurement is read-only. Layout decorations are hidden synchronously during
+// measurement so a previous page gap cannot inflate the next measurement.
+function boxHeight(el){const r=el.getBoundingClientRect(),c=getComputedStyle(el);return r.height+number(c.marginTop)+number(c.marginBottom);}
+// Discover visual line starts in ordinary text paragraphs without splitting stored
+// ProseMirror nodes. Binary search each text run's measured line transition.
+function paragraphLines(view,node,pos,el){
+ if(node.type.name!=='paragraph'||!node.childCount||node.content.size>50000||Array.from({length:node.childCount},(_,i)=>node.child(i)).some(n=>!n.isText||n.marks.some(m=>!['bold','italic','strike','underline','link','highlight'].includes(m.type.name))))return null;
+ const doc=el.ownerDocument,walker=doc.createTreeWalker(el,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.parentElement?.closest('[data-office-layout]')?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT});
+ const range=doc.createRange(),lines=[];let tn,budget=3500;
+ const top=el.getBoundingClientRect().top,cs=getComputedStyle(el),lineHeight=number(cs.lineHeight)||number(cs.fontSize)*1.5;
+ function rectAt(t,i){range.setStart(t,i);range.setEnd(t,Math.min(t.length,i+1));return range.getBoundingClientRect();}
+ while((tn=walker.nextNode())){
+  if(!tn.length)continue;let at=0;
+  while(at<tn.length){
+   if(--budget<0)return null;
+   const r=rectAt(tn,at);if(!r.height||!Number.isFinite(r.top))return null;
+   const y=r.top;const previous=lines.at(-1);
+   if(!previous||Math.abs(y-previous.y)>Math.max(3,lineHeight*.4)){
+    if(previous&&y<previous.y+lineHeight*.5)return null;
+    lines.push({y,at:view.posAtDOM(tn,at,1)});
+   }
+   let lo=at+1,hi=tn.length;
+   while(lo<hi){const mid=Math.floor((lo+hi)/2),rr=rectAt(tn,mid);if(rr.top>y+Math.max(3,lineHeight*.4))hi=mid;else lo=mid+1;}
+   at=lo;
+  }
+ }
+ if(lines.length<2||lines.some((x,i)=>i&&x.at<=lines[i-1].at))return null;
+ // Measure actual visual row heights; include padding above and below exactly once.
+ const total=boxHeight(el),marginTop=number(cs.marginTop);
+ const cuts=[0,...lines.slice(1).map(x=>x.y-top+marginTop-Math.max(0,lines[0].y-top-number(cs.paddingTop))),total];
+ if(cuts.some((x,i)=>i&&x<=cuts[i-1]+EPS))return null;
+ return lines.map((x,i)=>({at:x.at,h:cuts[i+1]-cuts[i]}));
+}
+// Measure row groups; vertical merges may never be cut in half. Repeated header
+// clones are display-only and are deliberately excluded from selection and storage.
+function tableRows(view,node,pos,el){
+ if(node.type.name!=='table'||!node.childCount)return null;
+ const table=el.matches('table')?el:el.querySelector('table');if(!table)return null;
+ const rows=[],tableRect=table.getBoundingClientRect();
+ let colCount=0,headerCount=0,header=true,spanUntil=0,groupStart=0,offset=0;
+ node.forEach((row,off,i)=>{
+  const at=pos+1+off,dom=view.nodeDOM(at);
+  if(!dom||dom.nodeType!==1||dom.tagName!=='TR')return;
+  let cols=0,allHeader=row.childCount>0;
+  row.forEach(cell=>{cols+=cell.attrs.colspan??1;spanUntil=Math.max(spanUntil,i+(cell.attrs.rowspan??1));allHeader&&=cell.type.name==='tableHeader';});
+  colCount=Math.max(colCount,cols);if(header&&allHeader)headerCount++;else header=false;
+  const rect=dom.getBoundingClientRect();rows.push({at,dom,top:rect.top,height:rect.height,groupEnd:i+1>=spanUntil});
+ });
+ if(rows.length!==node.childCount||!colCount||colCount>100||rows.some(r=>r.height<=0))return null;
+ const rect=el.getBoundingClientRect(),cs=getComputedStyle(el);
+ const total=boxHeight(el),cuts=[0,...rows.slice(1).map(r=>r.top-rect.top+number(cs.marginTop)),total];
+ const groups=[];let from=0;
+ for(let i=0;i<rows.length;i++)if(rows[i].groupEnd||i===rows.length-1){
+  groups.push({at:rows[from].at,h:cuts[i+1]-cuts[from],first:from,last:i});from=i+1;
+ }
+ if(groups.some(g=>g.h<=0)||!groups.length)return null;
+ // A header row is repeated only when its entire span is contained in the header.
+ if(headerCount===rows.length||groups.some(g=>g.first<headerCount&&g.last>=headerCount))headerCount=0;
+ const headers=rows.slice(0,headerCount),headerHeight=headers.reduce((h,r)=>h+r.height,0);
+ return {groups,colCount,headers,headerHeight,tableWidth:tableRect.width,colWidths:Array.from(table.querySelectorAll('colgroup col')).map(c=>c.getBoundingClientRect().width)};
+}
+function makeRepeatedHeader(doc,table){
+ if(!table.headers.length)return null;
+ const copy=doc.createElement('table');copy.className='office-repeat-header';copy.setAttribute('aria-hidden','true');copy.style.width=table.tableWidth+'px';
+ if(table.colWidths.length){const cg=doc.createElement('colgroup');for(const width of table.colWidths){const c=doc.createElement('col');c.style.width=width+'px';cg.append(c);}copy.append(cg);}
+ const body=doc.createElement('tbody');for(const r of table.headers){const row=r.dom.cloneNode(true);
+  for(const x of row.querySelectorAll('[id],[contenteditable],[tabindex],[href]')){x.removeAttribute('id');x.removeAttribute('contenteditable');x.removeAttribute('tabindex');x.removeAttribute('href');}
+  for(const x of row.querySelectorAll('[data-office-layout],.column-resize-handle'))x.remove();
+  body.append(row);
+ }copy.append(body);return copy;
+}
+// One editable document. Layout transactions never enter undo history or the
+// serialized document. Reflow waits for typing/IME to settle.
 export function pageLayoutExtension(settings,onReport){
  return Extension.create({name:'officePageLayout',addProseMirrorPlugins(){
   return [new Plugin({
    key,state:{init:()=>DecorationSet.empty,apply(tr,old){return tr.getMeta(key)??old.map(tr.mapping,tr.doc);}},
    props:{decorations:state=>key.getState(state)},
    view(view){
-    let raf=0,destroyed=false,signature='',observed=new Set();
+    let raf=0,timer=0,destroyed=false,signature='',observed=new Set(),lastDoc=view.state.doc,epoch=0;
     const doc=view.dom.ownerDocument;
-    const schedule=()=>{if(!destroyed&&!raf)raf=requestAnimationFrame(measure);};
+    const schedule=()=>{if(!destroyed&&!raf&&!timer)raf=requestAnimationFrame(measure);};
+    function settle(){if(raf)cancelAnimationFrame(raf);raf=0;clearTimeout(timer);timer=setTimeout(()=>{timer=0;schedule();},160);}
     const ro=typeof ResizeObserver!=='undefined'?new ResizeObserver(schedule):null;
     const refreshTargets=()=>{
      if(!ro)return;const next=new Set([view.dom,...Array.from(view.dom.children).filter(x=>!x.hasAttribute('data-office-layout'))]);
@@ -98,50 +172,88 @@ export function pageLayoutExtension(settings,onReport){
      observed=next;
     };
     function measure(){
-     raf=0;if(destroyed||view.composing)return;
-     const {layout,page}=settings(),p=layout??DEFAULT_LAYOUT;
-     const width=view.dom.clientWidth;
-     if(!width)return;
-     const mobile=width<pageWidth(p)*96/25.4-12;
-     const paged=page.mode==='pages'&&!mobile;
+     raf=0;if(destroyed||view.composing||timer)return;
+     const {layout,page}=settings(),p=layout??DEFAULT_LAYOUT,width=view.dom.clientWidth;if(!width)return;
+     const mobile=width<pageWidth(p)*96/25.4-12,paged=page.mode==='pages'&&!mobile;
      view.dom.classList.toggle('office-paged',paged);
      if(!paged){
       if(signature!=='continuous'){signature='continuous';view.dispatch(view.state.tr.setMeta(key,DecorationSet.empty).setMeta('addToHistory',false));}
       onReport({pages:0,oversize:0,mobile,paged:false});refreshTargets();return;
      }
      const mm=96/25.4,margin=p.margin*mm,capacity=pageHeight(p)*mm-2*margin;
-     const list=[];let used=0,current=1,oversize=0;
-     // Heights are independent of previously inserted widgets. Children use non-collapsing margins.
-     const blocks=[];view.state.doc.forEach((node,pos)=>{const el=view.nodeDOM(pos);if(el?.nodeType===1){const box=el.getBoundingClientRect(),cs=getComputedStyle(el);blocks.push({node,pos,h:Math.max(0,box.height+parseFloat(cs.marginBottom||0)+parseFloat(cs.marginTop||0))});}});
-     function label(text,cls){const el=doc.createElement('div');el.className=cls;el.textContent=text;return el;}
-     function widget(pos,type,height,num){
-      const h=Math.max(0,Math.round(height*10)/10),id=[pos,type,h,num,page.header,page.footer,page.pageNumbers].join('|');
+     const list=[];let used=0,current=1,oversize=0,splitLines=0,splitRows=0;
+     function label(text,cls,inline=false){const el=doc.createElement(inline?'span':'div');el.className=cls;el.textContent=text;return el;}
+     function widget(pos,type,height,num,kind='block',table=null){
+      const h=Math.max(0,Math.round(height*10)/10),id=[pos,type,kind,h,num,page.header,page.footer,page.pageNumbers,table?.headers.length??0,table?.headerHeight??0].join('|');
       list.push({pos,id,type,make:()=>{
-       const el=doc.createElement('div');el.dataset.officeLayout=type;el.contentEditable='false';el.setAttribute('aria-hidden','true');el.className='office-layout-widget office-layout-'+type;el.style.height=h+'px';
-       if(type==='first'){el.append(label(page.header,'office-page-header'));}
+       const inline=kind==='line',el=doc.createElement(inline?'span':'div');el.dataset.officeLayout=type;el.dataset.officeContinuation=kind;el.contentEditable='false';el.setAttribute('aria-hidden','true');el.className='office-layout-widget office-layout-'+type+' office-continuation-'+kind;el.style.height=h+'px';
+       if(type==='first')el.append(label(page.header,'office-page-header',inline));
        if(type==='gap'||type==='last'){
-        const foot=label(page.footer,'office-page-footer');if(page.pageNumbers)foot.append(label(String(num),'office-page-number'));el.append(foot);
-        if(type==='gap'){const gap=label('','office-page-gap');el.append(gap,label(page.header,'office-page-header'));}
-       }return el;
+        const foot=label(page.footer,'office-page-footer',inline);if(page.pageNumbers)foot.append(label(String(num),'office-page-number',inline));el.append(foot);
+        if(type==='gap')el.append(label('','office-page-gap',inline),label(page.header,'office-page-header',inline));
+       }
+       if(kind!=='row')return el;
+       const row=doc.createElement('tr');row.dataset.officeLayout='row';row.className='office-layout-row';row.contentEditable='false';row.setAttribute('aria-hidden','true');
+       const cell=doc.createElement('td');cell.colSpan=table.colCount;cell.append(el);const copy=makeRepeatedHeader(doc,table);if(copy)cell.append(copy);row.append(cell);return row;
       }});
      }
+     function nextPage(at,kind='block',table=null){if(current>=PAGE_LIMIT)return false;widget(at,'gap',Math.max(0,capacity-used)+2*margin+GAP,current,kind,table);current++;used=kind==='row'?table.headerHeight:0;if(kind==='line')splitLines++;if(kind==='row')splitRows++;return true;}
      widget(0,'first',margin,1);
-     for(let i=0;i<blocks.length;i++){
-      const b=blocks[i];if(b.node.type.name==='officePageBreak'){if(current<PAGE_LIMIT){widget(b.pos+b.node.nodeSize,'gap',Math.max(0,capacity-used)+2*margin+22,current);current++;used=0;}continue;}
-      const next=blocks[i+1],keep=b.node.type.name==='heading'&&next&&next.node.type.name!=='officePageBreak'?Math.min(next.h,capacity):0;
-      if(b.h>capacity)oversize++;
-      if(current<PAGE_LIMIT&&(used>0&&used+b.h+keep>capacity)){
-       widget(b.pos,'gap',Math.max(0,capacity-used)+2*margin+22,current);current++;used=0;
+     const blocks=[];
+     view.dom.classList.add('office-measuring');
+     try{
+      view.state.doc.forEach((node,pos)=>{const el=view.nodeDOM(pos);if(el?.nodeType===1)blocks.push({node,pos,el,h:boxHeight(el)});});
+      for(let i=0;i<blocks.length;i++){
+       const b=blocks[i],type=b.node.type.name;
+       if(type==='officePageBreak'){nextPage(b.pos+b.node.nodeSize);continue;}
+       const next=blocks[i+1],keep=type==='heading'&&next&&next.node.type.name!=='officePageBreak'?Math.min(next.h,capacity):0;
+       if(type==='paragraph'&&used+b.h>capacity+EPS){
+        const lines=paragraphLines(view,b.node,b.pos,b.el);
+        if(lines){
+         let from=0;
+         while(from<lines.length){
+          let end=from,h=0;
+          while(end<lines.length&&used+h+lines[end].h<=capacity+EPS){h+=lines[end].h;end++;}
+          if(end===lines.length){used+=h;break;}
+          // Preserve two lines on either side where possible.
+          if(end-from===1&&from===0&&used>0){if(nextPage(b.pos))continue;}
+          if(end===from){if(used>0&&nextPage(from===0?b.pos:lines[from].at,from===0?'block':'line'))continue;oversize++;used+=lines[from].h;from++;continue;}
+          if(lines.length-end===1&&end-from>2){end--;h-=lines[end].h;}
+          used+=h;from=end;if(!nextPage(lines[from].at,'line')){oversize++;used+=lines.slice(from).reduce((n,x)=>n+x.h,0);break;}
+         }
+         continue;
+        }
+       }
+       if(type==='table'&&used+b.h>capacity+EPS){
+        const table=tableRows(view,b.node,b.pos,b.el);
+        if(table){
+         const {groups,headerCount}=table;let index=0;
+         // Keep the header and at least one body group together at table start.
+         const firstBody=groups.findIndex(g=>g.first>=table.headers.length),minimum=groups.slice(0,Math.max(1,firstBody+1)).reduce((h,g)=>h+g.h,0);
+         if(used&&used+minimum>capacity+EPS)nextPage(b.pos);
+         for(const g of groups){
+          if(used+g.h>capacity+EPS&&used>0&&index>0&&g.first>=table.headers.length&&table.headerHeight+g.h<=capacity+EPS)nextPage(g.at,'row',table);
+          if(g.h>capacity||used+g.h>capacity+EPS)oversize++;
+          used+=g.h;index++;
+         }
+         continue;
+        }
+       }
+       if(b.h>capacity+EPS)oversize++;
+       if(used>0&&used+b.h+keep>capacity+EPS)nextPage(b.pos);
+       used+=b.h;
       }
-      used+=b.h;
-     }
+     }finally{view.dom.classList.remove('office-measuring');}
      widget(view.state.doc.content.size,'last',Math.max(0,capacity-used)+margin,current);
-     const nextSig=JSON.stringify(list.map(x=>x.id));
-     if(signature!==nextSig){signature=nextSig;view.dispatch(view.state.tr.setMeta(key,DecorationSet.create(view.state.doc,list.map(x=>Decoration.widget(x.pos,x.make,{side:x.type==='last'?1:-1,key:x.id,ignoreSelection:true})))).setMeta('addToHistory',false));}
-     onReport({pages:current,oversize,mobile:false,paged:true});refreshTargets();
+     // Include the document identity: same geometry after an edit must refresh header clones.
+     const nextSig=JSON.stringify(list.map(x=>x.id));const changed=lastDoc!==view.state.doc;lastDoc=view.state.doc;
+     if(signature!==nextSig||changed){
+      signature=nextSig;view.dispatch(view.state.tr.setMeta(key,DecorationSet.create(view.state.doc,list.map(x=>Decoration.widget(x.pos,x.make,{side:x.type==='last'?1:-1,key:x.id+':'+epoch,ignoreSelection:true,marks:[]})))).setMeta('addToHistory',false));
+     }
+     onReport({pages:current,oversize,splitLines,splitRows,mobile:false,paged:true});refreshTargets();
     }
-    ro?.observe(view.dom);window.addEventListener('resize',schedule);view.dom.addEventListener('compositionend',schedule);schedule();
-    return {update(){schedule();},destroy(){destroyed=true;if(raf)cancelAnimationFrame(raf);ro?.disconnect();window.removeEventListener('resize',schedule);view.dom.removeEventListener('compositionend',schedule);}};
+    ro?.observe(view.dom);window.addEventListener('resize',schedule);view.dom.addEventListener('compositionend',settle);schedule();
+    return {update(v,previous){if(previous.doc!==v.state.doc)settle();else schedule();},destroy(){destroyed=true;clearTimeout(timer);if(raf)cancelAnimationFrame(raf);ro?.disconnect();window.removeEventListener('resize',schedule);view.dom.removeEventListener('compositionend',settle);}};
    }
   })];
  }});
