@@ -34,3 +34,16 @@ test('V2 library supports template creation, folder assignment, stars and grid f
  await page.goto('/');await page.getByRole('button',{name:'Lecture notes',exact:true}).click();await expect(editorFor(page).locator('h1').first()).toHaveText('Topic');await page.getByRole('link',{name:'All documents'}).click();
  const row=page.locator('article.doc').filter({hasText:'Lecture notes'});await expect(row).toBeVisible();await row.getByRole('button',{name:'Star document'}).click();await expect(row.getByRole('button',{name:'Remove from starred'})).toBeVisible();await row.locator('summary').click();page.once('dialog',d=>d.accept('University'));await row.getByRole('button',{name:'Move to folder'}).click();await expect(row.locator('.document-folder')).toHaveText('University');await page.getByLabel('Filter by folder').selectOption('#University');await page.getByRole('button',{name:'Starred',exact:true}).click();await page.getByRole('button',{name:'Grid view',exact:true}).click();await expect(page.locator('.document-grid')).toBeVisible();await expect(row).toBeVisible();
 });
+
+test('V2 Word roundtrip retains merged table geometry and text',async({page},testInfo)=>{
+ await page.goto('/');
+ const result=await page.evaluate(async()=>{
+  const {exportWord,importWord}=await import('/assets/word-format.js');
+  const {validateStructuredImport}=await import('/assets/structured-bundle.js');
+  const p=t=>({type:'paragraph',content:[{type:'text',text:t}]}),c=(t,w=1,h=1)=>({type:'tableCell',attrs:{colspan:w,rowspan:h,colwidth:null},content:[p(t)]});
+  const table={type:'table',content:[{type:'tableRow',content:[c('Top',2),c('Vertical',1,2)]},{type:'tableRow',content:[c('Left'),c('Right')]}]};
+  const rich={version:2,originalMarkdown:'',page:{header:'',footer:'',pageNumbers:false,mode:'pages'},content:{type:'doc',content:[table]}};
+  const bytes=exportWord(rich),back=await importWord(bytes);validateStructuredImport(back,true);
+  return {original:table,actual:back.content.content[0],bytes:Array.from(bytes)};
+ });expect(result.actual).toEqual(result.original);const {writeFile}=await import('node:fs/promises');await writeFile(testInfo.outputPath('v2-merged-table.docx'),Buffer.from(result.bytes));
+});

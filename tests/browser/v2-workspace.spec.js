@@ -22,7 +22,7 @@ test('V2 default guest WYSIWYG writes, formats, reloads and stays light',async({
 });
 test('V2 native Word file download and import retain current content and formatting',async({page},testInfo)=>{
  const editor=await create(page);await page.getByLabel('Document title').fill('Word roundtrip');await editor.fill('Grüße 한국어');
- await editor.locator('p').first().click();await page.keyboard.press('Home');await page.keyboard.press('Shift+End');await page.getByRole('button',{name:'Bold',exact:true}).click();await expect(editor.locator('strong')).toHaveText('Grüße 한국어');
+ await page.locator('.modern-menu summary').filter({hasText:/^Edit$/}).click();await page.getByRole('button',{name:'Select all',exact:true}).click();await expect.poll(()=>page.evaluate(()=>window.getSelection()?.toString().trim())).toContain('Grüße 한국어');await page.getByRole('button',{name:'Bold',exact:true}).click();await expect(editor.locator('strong')).toHaveText('Grüße 한국어');
  await expect(page.getByRole('status')).toHaveText('Saved locally');await page.locator('.modern-menu summary').filter({hasText:/^File$/}).click();
  const promise=page.waitForEvent('download');await page.getByRole('button',{name:'Download Word (.docx)'}).click();const dl=await promise;const path=testInfo.outputPath('v2-roundtrip.docx');await dl.saveAs(path);expect((await readFile(path)).subarray(0,4).toString('hex')).toBe('504b0304');
  await page.getByRole('link',{name:'All documents'}).click();page.once('dialog',d=>d.accept());await page.getByLabel('Choose Word document').setInputFiles(path);await expect(editor.locator('p').first()).toHaveText('Grüße 한국어');await expect(editor.locator('strong')).toHaveText('Grüße 한국어');await expect(page.getByRole('status')).toHaveText('Saved locally');

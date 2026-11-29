@@ -26,3 +26,11 @@ test('raster policy rejects external and SVG images; native Word emits image, br
  assert.ok(zip.names.includes('word/media/image1.png'));assert.ok(zip.names.includes('word/header1.xml'));assert.ok(zip.names.includes('word/footer1.xml'));
  const doc=await zip.get('word/document.xml');assert.match(doc,/<w:br w:type="page"/);assert.match(doc,/<w:headerReference/);assert.match(doc,/<w:footerReference/);assert.match(doc,/<w:vertAlign w:val="superscript"/);assert.match(doc,/w:fill="FFF2A6"/);assert.match(await zip.get('word/footer1.xml'),/w:instr=" PAGE "/);
 });
+
+test('native Word serializes horizontal and vertical table merges without duplicating cell content',async()=>{
+ const p=t=>({type:'paragraph',content:[{type:'text',text:t}]}),cell=(t,w=1,h=1)=>({type:'tableCell',attrs:{colspan:w,rowspan:h,colwidth:null},content:[p(t)]});
+ const table={type:'table',content:[{type:'tableRow',content:[cell('Merged horizontally',2),cell('Merged vertically',1,2)]},{type:'tableRow',content:[cell('Left'),cell('Right')]}]};
+ const r={version:2,originalMarkdown:'',page:{...PAGE_DEFAULTS},content:{type:'doc',content:[table]}};
+ const z=await readWordPackage(exportWord(r)),xml=await z.get('word/document.xml');
+ assert.match(xml,/<w:gridSpan w:val="2"\/>/);assert.match(xml,/<w:vMerge w:val="restart"\/>/);assert.match(xml,/<w:vMerge\/>/);assert.equal(xml.match(/Merged vertically/g).length,1);
+});

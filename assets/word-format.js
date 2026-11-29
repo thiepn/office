@@ -97,7 +97,7 @@ export function exportWord(rich){
    const img=imageBytes(n.attrs.src),id=nextImage++,ext=img.mime==='jpeg'?'jpg':'png',target='media/image'+id+'.'+ext,relId='rImage'+id,cx=n.attrs.width*9525,cy=Math.round(cx*img.h/img.w);
    parts['word/'+target]=img.bytes;extraRels.push({id:relId,type:'image',target});
    const alt=esc(n.attrs.alt);
-   return '<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="'+cx+'" cy="'+cy+'"/><wp:docPr id="'+id+'" name="Image '+id+'" descr="'+alt+'"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="'+PIC+'"><pic:pic><pic:nvPicPr><pic:cNvPr id="'+id+'" name="Image '+id+'" descr="'+alt+'"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="'+relId+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
+   return '<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="'+cx+'" cy="'+cy+'"/><wp:docPr id="'+id+'" name="Image '+id+'" descr="'+alt+'"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="'+PIC+'"><pic:pic><pic:nvPicPr><pic:cNvPr id="'+id+'" name="Image '+id+'" descr="'+alt+'"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="'+relId+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
   }
   if(n.type==='paragraph'||n.type==='heading')return paragraph(n);
   if(n.type==='bulletList'||n.type==='orderedList'){
@@ -105,11 +105,29 @@ export function exportWord(rich){
    return (n.content??[]).map(item=>{if(item.type!=='listItem'||item.content?.length!==1||item.content[0].type!=='paragraph')fail('Nested or multi-paragraph lists require native Office export.');return paragraph(item.content[0],id);}).join('');
   }
   if(n.type==='table'){
-   const rows=n.content??[],count=rows[0]?.content?.length;if(!count||count>12||rows.length>500)fail('Unsupported table dimensions.');
-   return '<w:tbl><w:tblPr><w:tblBorders>'+['top','left','bottom','right','insideH','insideV'].map(x=>'<w:'+x+' w:val="single" w:sz="4" w:color="auto"/>').join('')+'</w:tblBorders></w:tblPr><w:tblGrid>'+Array.from({length:count},()=>'<w:gridCol w:w="1200"/>').join('')+'</w:tblGrid>'+rows.map(row=>{
-    if(row.type!=='tableRow'||row.content?.length!==count)fail('Merged or irregular tables require native Office export.');
-    const header=row.content.every(c=>c.type==='tableHeader');if(!header&&row.content.some(c=>c.type==='tableHeader'))fail('Mixed header cells require native Office export.');
-    return '<w:tr>'+(header?'<w:trPr><w:tblHeader/></w:trPr>':'')+row.content.map(cell=>{const a=cell.attrs??{};if(!['tableCell','tableHeader'].includes(cell.type)||(a.colspan??1)!==1||(a.rowspan??1)!==1||a.colwidth?.some(x=>x>0)||a.align)fail('Merged, custom-width or aligned cells require native Office export.');if(cell.content?.some(c=>c.type!=='paragraph'))fail('Complex table cell requires native Office export.');return '<w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/></w:tcPr>'+(cell.content??[]).map(c=>paragraph(c)).join('')+'</w:tc>';}).join('')+'</w:tr>';
+   const rows=n.content??[];if(!rows.length||rows.length>500)fail('Unsupported table dimensions.');
+   const grid=Array.from(rows,()=>[]),widths=[];let cols=0;
+   for(let r=0;r<rows.length;r++){
+    if(rows[r].type!=='tableRow')fail('Invalid table row.');let c=0;
+    for(const cell of rows[r].content??[]){
+     while(grid[r][c])c++;
+     const a=cell.attrs??{},w=a.colspan??1,h=a.rowspan??1;
+     if(!['tableCell','tableHeader'].includes(cell.type)||!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||c+w>12||r+h>rows.length||a.align)fail('Invalid span or unsupported cell alignment.');
+     if(!cell.content?.length||cell.content.some(p=>p.type!=='paragraph'))fail('Complex table cell requires native Office export.');
+     if(a.colwidth){if(a.colwidth.length!==w)fail('Invalid cell widths.');for(let j=0;j<w;j++){const v=a.colwidth[j];if(v>0){if(widths[c+j]&&widths[c+j]!==v)fail('Inconsistent column width.');widths[c+j]=v;}}}
+     const e={r,c,w,h,cell};for(let y=r;y<r+h;y++)for(let x=c;x<c+w;x++){if(grid[y][x])fail('Overlapping table cells.');grid[y][x]=e;}c+=w;cols=Math.max(cols,c);
+    }
+   }
+   if(!cols||grid.some(row=>row.length!==cols||Array.from({length:cols},(_,i)=>row[i]).some(x=>!x)))fail('Non-rectangular table.');
+   const explicit=widths.some(x=>x>0),layout=rich.layout??DEFAULT_LAYOUT,[pw,ph]=dims(layout),usable=(layout.orientation==='landscape'?ph:pw)-2*twips(layout.margin);
+   if(explicit&&Array.from({length:cols},(_,i)=>widths[i]).some(x=>!x))fail('Partial custom widths require native Office export.');
+   const tw=Array.from({length:cols},(_,i)=>explicit?widths[i]*15:Math.floor(usable/cols));
+   const total=tw.reduce((x,y)=>x+y,0);if(total>usable+15)fail('Table exceeds supported page width.');
+   return '<w:tbl><w:tblPr><w:tblW w:w="'+total+'" w:type="dxa"/>'+(explicit?'<w:tblLayout w:type="fixed"/>':'')+'<w:tblBorders>'+['top','left','bottom','right','insideH','insideV'].map(x=>'<w:'+x+' w:val="single" w:sz="4" w:color="auto"/>').join('')+'</w:tblBorders></w:tblPr><w:tblGrid>'+tw.map(w=>'<w:gridCol w:w="'+w+'"/>').join('')+'</w:tblGrid>'+grid.map((row,r)=>{
+    const header=row.every(e=>e.cell.type==='tableHeader');if(!header&&row.some(e=>e.cell.type==='tableHeader'))fail('Mixed header cells require native Office export.');
+    let out='';for(let c=0;c<cols;){const e=row[c];if(e.c!==c)fail('Invalid span.');const start=e.r===r,span=e.w>1?'<w:gridSpan w:val="'+e.w+'"/>':'',merge=e.h>1?(start?'<w:vMerge w:val="restart"/>':'<w:vMerge/>'):'',width=explicit?'<w:tcW w:type="dxa" w:w="'+tw.slice(c,c+e.w).reduce((x,y)=>x+y,0)+'"/>':'<w:tcW w:w="0" w:type="auto"/>';
+     out+='<w:tc><w:tcPr>'+width+span+merge+'</w:tcPr>'+(start?e.cell.content.map(p=>paragraph(p)).join(''):'<w:p/>')+'</w:tc>';c+=e.w;}
+    return '<w:tr>'+(header?'<w:trPr><w:tblHeader/></w:trPr>':'')+out+'</w:tr>';
    }).join('')+'</w:tbl>';
   }
   fail('Unsupported block '+n.type+'. Export native Office JSON or LaTeX instead.');
@@ -121,8 +139,8 @@ export function exportWord(rich){
   const id=type==='header'?'rHeader':'rFooter',target=type+'1.xml',root=type==='header'?'hdr':'ftr';
   const field=type==='footer'&&page.pageNumbers?'<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>':'';
   const text=page[type]?'<w:r><w:t xml:space="preserve">'+esc(page[type])+'</w:t></w:r>':'';
-  const gap=text&&field?'<w:r><w:tab/></w:r>':'';
-  parts['word/'+target]=xml('<w:'+root+' xmlns:w="'+W+'"><w:p>'+text+gap+field+'</w:p></w:'+root+'>');
+  const layout=rich.layout??DEFAULT_LAYOUT,[pw,ph]=dims(layout),usable=(layout.orientation==='landscape'?ph:pw)-2*twips(layout.margin);const gap=text&&field?'<w:r><w:tab/></w:r>':'';const pr=field?(text?'<w:pPr><w:tabs><w:tab w:val="right" w:pos="'+usable+'"/></w:tabs></w:pPr>':'<w:pPr><w:jc w:val="right"/></w:pPr>'):'';
+  parts['word/'+target]=xml('<w:'+root+' xmlns:w="'+W+'"><w:p>'+pr+text+gap+field+'</w:p></w:'+root+'>');
   extraRels.push({id,type,target});overrides.push('<Override PartName="/word/'+target+'" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.'+type+'+xml"/>');
   refs+='<w:'+type+'Reference w:type="default" r:id="'+id+'"/>';
  }
@@ -193,15 +211,39 @@ export async function importWord(input){
  }
  function table(n){
   check(n,['tblPr','tblGrid','tr']);const rows=children(n).filter(x=>x.localName==='tr');if(!rows.length||rows.length>500)fail('Invalid table.');
-  const tablePr=one(n,'tblPr');if(tablePr){check(tablePr,['tblBorders','tblW','tblLayout','tblLook']);}
-  let cols=0;const content=rows.map(row=>{check(row,['trPr','tc']);const rp=one(row,'trPr');if(rp)check(rp,['tblHeader']);const header=!!one(rp,'tblHeader')&&on(one(rp,'tblHeader'));const cells=children(row).filter(x=>x.localName==='tc');if(!cols)cols=cells.length;if(cols!==cells.length||cols>12||!cols)fail('Merged or irregular table.');return {type:'tableRow',content:cells.map(cell=>{check(cell,['tcPr','p']);const p=one(cell,'tcPr');if(p){check(p,['tcW']);const width=one(p,'tcW');if(width&&attr(width,'type')!=='auto'&&attr(width,'w')!=='0')fail('Custom table cell widths not supported.');}const ps=children(cell).filter(x=>x.localName==='p').map(x=>{const p=paragraph(x);if(p.num!==null||p.node.type!=='paragraph')fail('Complex table cell.');return p.node;});return {type:header?'tableHeader':'tableCell',content:ps.length?ps:[{type:'paragraph'}]};})};});return {type:'table',content};
+  const tablePr=one(n,'tblPr');if(tablePr)check(tablePr,['tblBorders','tblW','tblLayout','tblLook']);
+  const fixed=attr(one(tablePr,'tblLayout'),'type')==='fixed',tg=one(n,'tblGrid');if(tg)check(tg,['gridCol']);
+  const widths=children(tg).map(x=>Number(attr(x,'w'))),declared=widths.length;
+  if(declared>12||fixed&&(!declared||widths.some(x=>!Number.isInteger(x)||x<=0||x%15!==0||x/15>5000)))fail('Unsupported table grid.');
+  let cols=declared,active=new Map(),content=[];
+  for(const row of rows){
+   check(row,['trPr','tc']);const rp=one(row,'trPr');if(rp)check(rp,['tblHeader']);const header=!!one(rp,'tblHeader')&&on(one(rp,'tblHeader')),cells=children(row).filter(x=>x.localName==='tc'),out=[],next=new Map();let c=0;
+   for(const cell of cells){
+    check(cell,['tcPr','p']);const p=one(cell,'tcPr');if(p)check(p,['tcW','gridSpan','vMerge']);
+    const w=Number(val(one(p,'gridSpan'))??1),vm=one(p,'vMerge'),merge=vm?(val(vm)??'continue'):null;
+    if(!Number.isInteger(w)||w<1||c+w>12||merge&&!['restart','continue'].includes(merge))fail('Invalid table span.');
+    const width=one(p,'tcW');if(width&&attr(width,'type')!=='auto'&&attr(width,'w')!=='0'&&(!fixed||attr(width,'type')!=='dxa'||Number(attr(width,'w'))!==widths.slice(c,c+w).reduce((x,y)=>x+y,0)))fail('Unsupported cell width.');
+    const ps=children(cell).filter(x=>x.localName==='p').map(x=>{const p=paragraph(x);if(p.num!==null||p.node.type!=='paragraph')fail('Complex table cell.');return p.node;});
+    if(merge==='continue'){
+     const previous=active.get(c);if(!previous||previous.w!==w||previous.cell.type!==(header?'tableHeader':'tableCell')||ps.some(p=>p.content?.length||p.attrs&&Object.keys(p.attrs).length))fail('Invalid or nonempty vertical merge continuation.');
+     previous.cell.attrs.rowspan++;next.set(c,previous);
+    }else{
+     const attrs={colspan:w,rowspan:1,colwidth:fixed?widths.slice(c,c+w).map(x=>x/15):null};
+     const item={type:header?'tableHeader':'tableCell',attrs,content:ps.length?ps:[{type:'paragraph'}]};out.push(item);
+     if(merge==='restart')next.set(c,{w,cell:item});
+    }
+    c+=w;
+   }
+   if(!cols)cols=c;if(!cols||c!==cols)fail('Non-rectangular table.');content.push({type:'tableRow',content:out});active=next;
+  }
+  return {type:'table',content};
  }
  const page={...PAGE_DEFAULTS};
  async function marginContent(id,kind){
   const part=localParts.get(id);if(!part||part.kind!==kind)fail('Missing '+kind+' part.');
   const root=parseXml(await zip.get('word/'+part.target),kind==='header'?'hdr':'ftr');check(root,['p']);const ps=children(root);if(ps.length!==1)fail('Only single-paragraph headers and footers are supported.');
-  const p=ps[0];check(p,['r','fldSimple']);let text='',number=false;
-  for(const n of children(p)){if(n.localName==='fldSimple'){if(kind!=='footer'||number||attr(n,'instr')?.trim()!=='PAGE')fail('Unsupported header/footer field.');number=true;}else{check(n,['t','tab']);for(const c of children(n)){if(c.localName==='tab')continue;if(number)fail('Text after page number is not supported.');text+=c.textContent;}}}
+  const p=ps[0];check(p,['pPr','r','fldSimple']);const pr=one(p,'pPr');if(pr){check(pr,['tabs','jc']);const tabs=one(pr,'tabs');if(tabs){check(tabs,['tab']);if(children(tabs).some(t=>attr(t,'val')!=='right'))fail('Unsupported footer tab.');}const jc=one(pr,'jc');if(jc&&val(jc)!=='right')fail('Unsupported header/footer alignment.');}let text='',number=false;
+  for(const n of children(p)){if(n.localName==='pPr')continue;if(n.localName==='fldSimple'){if(kind!=='footer'||number||attr(n,'instr')?.trim()!=='PAGE')fail('Unsupported header/footer field.');number=true;}else{check(n,['t','tab']);for(const c of children(n)){if(c.localName==='tab')continue;if(number)fail('Text after page number is not supported.');text+=c.textContent;}}}
   if(text.length>160)fail('Header or footer exceeds supported length.');return {text,number};
  }
  async function drawing(n){
@@ -219,8 +261,8 @@ export async function importWord(input){
   if(n.localName==='sectPr'){section=true;check(n,['pgSz','pgMar','cols','docGrid','headerReference','footerReference']);for(const kind of ['header','footer']){const ref=one(n,kind+'Reference');if(ref){if(attr(ref,'type')!=='default')fail('Different first/even page headers are unsupported.');const v=await marginContent(ref.getAttributeNS(R,'id'),kind);page[kind]=v.text;if(v.number)page.pageNumbers=true;}}const sz=one(n,'pgSz'),m=one(n,'pgMar');if(!sz||!m)fail('Unsupported section settings.');let w=Number(attr(sz,'w')),h=Number(attr(sz,'h'));const orientation=w>h?'landscape':'portrait';if(w>h)[w,h]=[h,w];const paper=Object.keys({A4:1,Letter:1}).find(p=>{const [a,b]=dims({paper:p});return Math.abs(w-a)<=10&&Math.abs(h-b)<=10;});const margin=Number(attr(m,'top'));if(!paper||['left','right','bottom'].some(k=>Number(attr(m,k))!==margin)||Number(attr(m,'gutter')??0)!==0)fail('Unsupported page dimensions or asymmetric margins.');const mm=[12,20,25,30].find(k=>Math.abs(twips(k)-margin)<=25);if(!mm)fail('Unsupported page margins.');const col=one(n,'cols');if(col&&Number(attr(col,'num')??1)!==1)fail('Multi-column sections not supported.');layout={paper,orientation,margin:mm};continue;}
   if(n.localName==='tbl'){list=null;listId=null;result.push(table(n));continue;}
   if(n.localName!=='p')fail('Unsupported document block '+n.localName+'.');
-  const only=children(n),runs=only.length===1&&only[0].localName==='r'?children(only[0]):[];
-  if(runs.length===1&&runs[0].localName==='drawing'){list=null;listId=null;result.push(await drawing(runs[0]));continue;}
+  const only=children(n).filter(x=>x.localName!=='pPr'),runs=only.length===1&&only[0].localName==='r'?children(only[0]):[];
+  if(runs.length===1&&runs[0].localName==='drawing'){const pr=one(n,'pPr');if(pr){check(pr,['jc']);if(val(one(pr,'jc'))!=='center')fail('Unsupported image alignment.');}list=null;listId=null;result.push(await drawing(runs[0]));continue;}
   if(runs.length===1&&runs[0].localName==='br'&&attr(runs[0],'type')==='page'){list=null;listId=null;result.push({type:'officePageBreak'});continue;}
   const p=paragraph(n);
   if(p.num!==null){const spec=numbers.get(p.num);if(listId!==p.num){list={type:spec.type,...(spec.type==='orderedList'?{attrs:{start:spec.start}}:{}),content:[]};result.push(list);listId=p.num;}list.content.push({type:'listItem',content:[p.node]});}

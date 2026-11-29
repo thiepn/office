@@ -183,7 +183,7 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
    else if(name==='Link'||name==='Remove link')insert.append(b);
    else format.append(b);
   }
-  for(const node of [...typography.children]){const label=node.querySelector('span')?.textContent;if(label==='Font family'||label==='Font size')primary.append(node);else format.append(node);}
+  for(const node of [...typography.children]){const label=node.querySelector('span')?.textContent;if(label==='Font family'||label==='Font size')primary.append(node);else if(label==='Alignment'||label==='Text color')primary.append(node);else format.append(node);}
   for(const node of [...pageSettings.children])file.append(node);
   const printShortcut=button('Print',()=>print.click());printShortcut.title='Print / Save PDF';
   const styleSelect=el('select');styleSelect.setAttribute('aria-label','Paragraph style');
@@ -192,7 +192,8 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
   const readStyle=()=>{if(editor&&active)styleSelect.value=editor.isActive('heading')?String(editor.getAttributes('heading').level):'p';};
   styleInputs.push({select:styleSelect,read:e=>e.isActive('heading')?e.getAttributes('heading').level:'p'});
   const items=[...primary.children],cmd=n=>items.find(b=>b.getAttribute('aria-label')===n),input=n=>items.find(b=>b.querySelector('select')?.getAttribute('aria-label')===n);
-  primary.replaceChildren(...[cmd('Undo'),cmd('Redo'),printShortcut,styleSelect,input('Font family'),input('Font size'),cmd('Bold'),cmd('Italic'),cmd('Underline'),cmd('Strike'),cmd('Bullets'),cmd('Numbered list')].filter(Boolean));
+  primary.replaceChildren(...[cmd('Undo'),cmd('Redo'),printShortcut,styleSelect,input('Font family'),input('Font size'),cmd('Bold'),cmd('Italic'),cmd('Underline'),cmd('Strike'),input('Text color'),input('Alignment'),cmd('Bullets'),cmd('Numbered list')].filter(Boolean));
+  const selectAll=button('Select all',()=>{if(editor&&active&&!composing)editor.chain().focus().selectAll().run();});selectAll.addEventListener('mousedown',e=>e.preventDefault());edit.append(selectAll);
   const find=button('Find text',()=>{if(!editor||!active)return;const q=window.prompt('Find text');if(!q)return;let match=null;const start=editor.state.selection.to;editor.state.doc.descendants((n,pos)=>{if(!n.isText||match)return;const i=n.text.indexOf(q,Math.max(0,start-pos));if(i>=0)match={from:pos+i,to:pos+i+q.length};});if(!match)editor.state.doc.descendants((n,pos)=>{if(!n.isText||match)return;const i=n.text.indexOf(q);if(i>=0)match={from:pos+i,to:pos+i+q.length};});if(match){editor.chain().focus().setTextSelection(match).scrollIntoView().run();}else note.textContent='No matching text found.';});edit.append(find);
   const replace=button('Replace text',()=>{if(!editor||!active||composing)return;const q=window.prompt('Find text to replace');if(!q)return;const replacement=window.prompt('Replace all matches with');if(replacement===null)return;const hits=[];editor.state.doc.descendants((n,pos)=>{if(!n.isText)return;let i=0;while((i=n.text.indexOf(q,i))>=0){hits.push({from:pos+i,to:pos+i+q.length});i+=q.length;}});if(!hits.length){note.textContent='No matching text found.';return;}if(!window.confirm('Replace '+hits.length+' matching text occurrence(s)?'))return;const tr=editor.state.tr;for(const hit of hits.reverse())tr.insertText(replacement,hit.from,hit.to);editor.view.dispatch(tr);note.textContent='Replaced '+hits.length+' occurrence(s).';});edit.append(replace);
   // Each menu contains real commands from the original editor. Close on Escape or outside pointer.

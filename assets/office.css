@@ -115,3 +115,5 @@
 @media print{.office-modern-editor .document-info-panel,.office-modern-editor .editor-top,.office-modern-editor .office-page-status{display:none!important}}
 
 .office-modern-editor .visual-page-frame{min-width:0;overflow:auto}.office-modern-editor .visual-page.office-paged{overflow:visible}.office-modern-editor .office-paged>[data-office-page-break].ProseMirror-selectednode{height:14px!important;overflow:visible!important;border:1px solid #1a73e8!important}
+
+.modern-toolbar label:has(select[aria-label='Alignment']),.modern-toolbar label:has(select[aria-label='Text color']){font-size:11px}.modern-toolbar select[aria-label='Alignment'],.modern-toolbar select[aria-label='Text color']{max-width:100px}
