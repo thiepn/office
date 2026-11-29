@@ -43,6 +43,7 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
  const structuredExport=button('Export structured JSON',()=>{if(rich)onRichExport(rich);});structuredExport.hidden=true;
  const ribbon=el('div');ribbon.className='office-ribbon';const typography=el('div');typography.className='authoring-controls';const pageSettings=el('div');pageSettings.className='authoring-controls';const outline=el('nav');outline.className='document-outline';outline.setAttribute('aria-label','Document outline');const outlineTitle=el('h2','Document outline');const outlineList=el('div');outline.append(outlineTitle,outlineList);const work=el('div');work.className='visual-work';work.append(outline,frame);ribbon.append(tools,typography,pageSettings);panel.append(ribbon,work,recovery);paper.prepend(controls,note,structuredExport);paper.append(panel);
  let active=false,blocked=false,editor=null,rich=initialRich??null,composing=false,selectionControls=[],layout=initialRich?.layout??null,page={...(initialRich?.page??PAGE_DEFAULTS)};
+ let workspaceRefresh=()=>{};
  const checkRich=value=>validateRich(value,modern);
  const snapshot=content=>({...rich,...(modern?{version:2,page:{...page}}:{}),content,...(layout?{layout}:{})});
  const noteList=el('section');noteList.className='office-footnote-list';noteList.hidden=true;noteList.setAttribute('aria-label','Document footnotes');if(modern)frame.append(noteList);
@@ -66,6 +67,7 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
   equationExport.hidden=!rich||!editor||!active||!equationInventory(rich.content).length;
   for(const item of selectionControls){item.b.hidden=item.richOnly&&!rich;item.b.disabled=!editor||!active||composing||!!item.can&&!item.can(editor);if(item.pressed)item.b.setAttribute('aria-pressed',String(!!editor&&item.pressed(editor)));}
   if(editor&&active){for(const {select,read} of styleInputs)select.value=String(read(editor)??'');}
+  workspaceRefresh();
  }
  function sync(){
   if(!active||!editor||composing)return;
@@ -219,8 +221,8 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
   drawIcon(printShortcut,'Print');drawIcon(outlineShortcut,'Document outline');
   primary.replaceChildren(...[outlineShortcut,cmd('Undo'),cmd('Redo'),printShortcut,styleSelect,input('Font family'),input('Font size'),cmd('Bold'),cmd('Italic'),cmd('Underline'),cmd('Strike'),input('Text color'),input('Alignment'),cmd('Bullets'),cmd('Numbered list')].filter(Boolean));
   const selectAll=button('Select all',()=>{if(editor&&active&&!composing)editor.chain().focus().selectAll().run();});selectAll.addEventListener('mousedown',e=>e.preventDefault());edit.append(selectAll);
-  const find=button('Find text',()=>{if(!editor||!active)return;const q=window.prompt('Find text');if(!q)return;let match=null;const start=editor.state.selection.to;editor.state.doc.descendants((n,pos)=>{if(!n.isText||match)return;const i=n.text.indexOf(q,Math.max(0,start-pos));if(i>=0)match={from:pos+i,to:pos+i+q.length};});if(!match)editor.state.doc.descendants((n,pos)=>{if(!n.isText||match)return;const i=n.text.indexOf(q);if(i>=0)match={from:pos+i,to:pos+i+q.length};});if(match){editor.chain().focus().setTextSelection(match).scrollIntoView().run();}else note.textContent='No matching text found.';});edit.append(find);
-  const replace=button('Replace text',()=>{if(!editor||!active||composing)return;const q=window.prompt('Find text to replace');if(!q)return;const replacement=window.prompt('Replace all matches with');if(replacement===null)return;const hits=[];editor.state.doc.descendants((n,pos)=>{if(!n.isText)return;let i=0;while((i=n.text.indexOf(q,i))>=0){hits.push({from:pos+i,to:pos+i+q.length});i+=q.length;}});if(!hits.length){note.textContent='No matching text found.';return;}if(!window.confirm('Replace '+hits.length+' matching text occurrence(s)?'))return;const tr=editor.state.tr;for(const hit of hits.reverse())tr.insertText(replacement,hit.from,hit.to);editor.view.dispatch(tr);note.textContent='Replaced '+hits.length+' occurrence(s).';});edit.append(replace);
+  const find=button('Find text',()=>openFind(false));edit.append(find);
+  const replace=button('Replace text',()=>openFind(true));edit.append(replace);
   // Arrow keys provide a predictable keyboard path through each disclosure menu.
   menuBar.addEventListener('keydown',event=>{
    const details=event.target.closest('details');if(!details)return;
@@ -238,7 +240,86 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
   panel.addEventListener('keydown',event=>{if(event.key==='Escape'){for(const d of menuBar.querySelectorAll('details[open]')){d.open=false;d.querySelector('summary').focus();}}});
   doc.addEventListener('pointerdown',event=>{if(!menuBar.contains(event.target))for(const d of menuBar.querySelectorAll('details[open]'))d.open=false;});
   menuBar.addEventListener('click',event=>{if(event.target.closest('button')&&!event.target.closest('button').disabled)for(const d of menuBar.querySelectorAll('details[open]'))d.open=false;});
-  ribbon.replaceChildren(menuBar,primary);
+
+  // Non-document view controls; never serialized or entered into undo history.
+  const viewBar=el('div');viewBar.className='office-view-bar';
+  const zoom=el('select');zoom.setAttribute('aria-label','Document zoom');
+  for(const [value,label] of [['fit','Fit width'],['0.75','75%'],['0.9','90%'],['1','100%'],['1.1','110%'],['1.25','125%'],['1.5','150%']]){const o=el('option',label);o.value=value;zoom.append(o);}zoom.value='1';
+  const zoomLabel=el('label','Zoom');zoomLabel.append(zoom);
+  const ruler=el('div');ruler.className='office-ruler';ruler.setAttribute('aria-label','Page ruler');const ticks=el('div');ticks.className='office-ruler-ticks';const leftMargin=el('span'),rightMargin=el('span');leftMargin.className='office-ruler-shade start';rightMargin.className='office-ruler-shade end';
+  const marginHandle=el('input');marginHandle.type='range';marginHandle.min='0';marginHandle.max='3';marginHandle.step='1';marginHandle.setAttribute('aria-label','Adjust page margins on ruler');
+  const marginLabel=el('span');marginLabel.className='office-ruler-value';const supportedMargins=[12,20,25,30];ruler.append(ticks,leftMargin,rightMargin,marginHandle,marginLabel);host.before(ruler);
+  const rulerToggle=button('Ruler',()=>{ruler.hidden=!ruler.hidden;rulerToggle.setAttribute('aria-pressed',String(!ruler.hidden));});rulerToggle.setAttribute('aria-pressed','true');
+  const focusToggle=button('Focus mode',()=>{const enabled=doc.body.classList.toggle('office-focus-mode');focusToggle.setAttribute('aria-pressed',String(enabled));focusToggle.textContent=enabled?'Exit focus':'Focus mode';requestAnimationFrame(updateScale);});focusToggle.setAttribute('aria-pressed','false');
+  const academicPanel=el('aside');academicPanel.className='office-academic-inspector';academicPanel.hidden=true;academicPanel.setAttribute('aria-label','Academic workspace');const academicHeader=el('header');academicHeader.append(el('h2','Academic workspace'));const academicClose=button('Close',()=>academicToggle.click());academicHeader.append(academicClose);academicPanel.append(academicHeader);const academicSummary=el('div');academicSummary.className='office-academic-summary';academicPanel.append(academicSummary);
+  const academicToggle=button('Academic tools',()=>{academicPanel.hidden=!academicPanel.hidden;work.classList.toggle('academic-open',!academicPanel.hidden);academicToggle.setAttribute('aria-pressed',String(!academicPanel.hidden));requestAnimationFrame(updateScale);});academicToggle.setAttribute('aria-pressed','false');work.append(academicPanel);
+  function existing(group,name){return [...group.querySelectorAll('button')].find(b=>b.textContent===name||b.getAttribute('aria-label')===name);}
+  const proxy=(label,original)=>{const b=button(label,()=>original?.click());b.addEventListener('mousedown',event=>event.preventDefault());b.disabled=!original;return {b,original};};
+  const shortcuts=[];
+  for(const [heading,labels] of [['Mathematics',['Insert inline equation','Insert display equation','Edit selected equation']],['Structure',['Insert academic block','Insert cross-reference']],['Sources',['Research sources','Insert citation','Edit citation']]]){
+   const section=el('section');section.append(el('h3',heading));for(const label of labels){const item=proxy(label,existing(refs,label));item.b.setAttribute('aria-label','Academic: '+label);section.append(item.b);shortcuts.push(item);}academicPanel.append(section);
+  }
+  const contextual=el('div');contextual.className='office-contextual';contextual.hidden=true;contextual.setAttribute('role','group');contextual.setAttribute('aria-label','Contextual editing');
+  const contextLabel=el('span');contextLabel.className='office-context-label';contextual.append(contextLabel);const contextCommands=[];
+  const textActions=[['Bold',cmd('Bold')],['Italic',cmd('Italic')],['Underline',cmd('Underline')],['Link',existing(insert,'Link')]];
+  const tableActions=['Add row','Add column','Merge cells','Split cell','Delete row','Delete column'].map(n=>[n,existing(table,n)]);
+  const imageActions=[['Edit image',existing(insert,'Edit selected image')]];
+  for(const [kind,actions] of [['text',textActions],['table',tableActions],['image',imageActions]])for(const [label,original] of actions){const item=proxy(label,original);item.b.setAttribute('aria-label','Context: '+label);item.kind=kind;contextCommands.push(item);contextual.append(item.b);}
+  contextual.addEventListener('mousedown',event=>{if(event.target.closest('button'))event.preventDefault();});panel.append(contextual);
+  let scale=1;
+  function updateScale(){
+   if(!active||!editor)return;
+   const base=layout??DEFAULT_LAYOUT,sections=editor.state.doc.toJSON().content.filter(n=>n.type==='officeSectionBreak').map(n=>validateSection(n.attrs).layout),width=Math.max(pageWidth(base),...sections.map(pageWidth))*96/25.4;
+   const available=Math.max(180,frame.clientWidth-48);
+   const next=zoom.value==='fit'?Math.min(1.5,available/width):Number(zoom.value);
+   if(!Number.isFinite(next)||next<=0)return;
+   scale=next;frame.style.setProperty('--office-view-scale',String(next));host.classList.toggle('office-explicit-zoom',zoom.value!=='1'&&window.innerWidth>850);
+   if(editor&&!composing)editor.view.dispatch(editor.state.tr.setMeta('officeLayoutRefresh',true).setMeta('addToHistory',false));
+   updateRuler();
+  }
+  function updateRuler(){
+   if(!editor)return;const base=layout??DEFAULT_LAYOUT,wide=pageWidth(base),mixed=editor.state.doc.toJSON().content.some(n=>n.type==='officeSectionBreak');
+   ruler.classList.toggle('office-ruler-unavailable',page.mode!=='pages'||mixed);
+   marginHandle.disabled=blocked||composing||mixed||page.mode!=='pages';marginHandle.value=String(supportedMargins.indexOf(base.margin));
+   ruler.style.setProperty('--ruler-margin',String(base.margin/wide*100)+'%');marginLabel.textContent=base.margin+' mm margins';
+   const signature=String(wide);if(ticks.dataset.width!==signature){ticks.dataset.width=signature;ticks.replaceChildren();for(let mm=0;mm<=wide;mm+=10){const mark=el('span',mm%20===0?String(mm/10):'');mark.style.left=(mm/wide*100)+'%';mark.className=mm%20===0?'major':'minor';ticks.append(mark);}}
+  }
+  function applyRulerMargin(){if(!editor||marginHandle.disabled)return;const v=supportedMargins[Number(marginHandle.value)];if(!v)return;margins.value=String(v);pageChange('margin',v);sync();}
+  marginHandle.addEventListener('input',()=>{const v=supportedMargins[Number(marginHandle.value)];marginLabel.textContent=v+' mm margins';ruler.style.setProperty('--ruler-margin',String(v/pageWidth(layout??DEFAULT_LAYOUT)*100)+'%');});
+  marginHandle.addEventListener('change',applyRulerMargin);
+  zoom.addEventListener('change',updateScale);
+  const viewportObserver=typeof ResizeObserver!=='undefined'?new ResizeObserver(()=>{if(active&&zoom.value==='fit')updateScale();}):null;viewportObserver?.observe(frame);
+  window.addEventListener('resize',()=>{if(active)updateScale();});
+  function updateContext(){
+   if(!editor||!active||blocked||composing){contextual.hidden=true;return;}
+   const s=editor.state.selection;const kind=s instanceof NodeSelection&&s.node.type.name==='officeImage'?'image':editor.isActive('table')?'table':!s.empty&&!(s instanceof NodeSelection)?'text':'';
+   contextual.hidden=!kind;if(!kind)return;
+   contextLabel.textContent=kind==='table'?'Table':kind==='image'?'Image':'Selection';
+   for(const item of contextCommands){item.b.hidden=item.kind!==kind;item.b.disabled=!item.original||item.original.disabled||item.original.hidden;if(item.original?.hasAttribute('aria-pressed'))item.b.setAttribute('aria-pressed',item.original.getAttribute('aria-pressed'));}
+   const pos=editor.view.coordsAtPos(s.from);const bounds=contextual.getBoundingClientRect(),ribbonBounds=ribbon.getBoundingClientRect();
+   const x=Math.max(8,Math.min(window.innerWidth-bounds.width-8,pos.left));const y=pos.top-bounds.height-10>ribbonBounds.bottom?pos.top-bounds.height-10:Math.min(window.innerHeight-bounds.height-8,Math.max(ribbonBounds.bottom+4,pos.bottom+12));
+   contextual.style.left=x+'px';contextual.style.top=Math.max(8,y)+'px';
+  }
+  window.addEventListener('scroll',()=>{if(!contextual.hidden)updateContext();},{passive:true,capture:true});
+  const onWorkspaceRefresh=()=>{
+   if(!editor||!active)return;updateRuler();updateContext();
+   for(const {b,original} of shortcuts)b.disabled=!original||original.disabled||original.hidden;
+   if(!academicPanel.hidden){const json=editor.getJSON();const text=equationInventory(json).length+' equations · '+academicIndex(json).size+' labelled structures · '+researchSources(editor).length+' sources';if(academicSummary.textContent!==text)academicSummary.textContent=text;}
+  };
+  workspaceRefresh=onWorkspaceRefresh;
+  const findDialog=el('dialog');findDialog.className='office-equation-dialog office-find-dialog';findDialog.setAttribute('aria-label','Find and replace');const query=el('input'),replacement=el('input');query.setAttribute('aria-label','Find query');replacement.setAttribute('aria-label','Replacement text');query.maxLength=2000;replacement.maxLength=2000;const result=el('p');result.setAttribute('aria-live','polite');const findHeading=el('h2','Find and replace');const replaceField=el('label','Replace with');replaceField.append(replacement);const queryField=el('label','Find');queryField.append(query);
+  function hits(){const q=query.value,found=[];if(!q||!editor)return found;editor.state.doc.descendants((n,pos)=>{if(!n.isText)return;let i=0;while((i=n.text.indexOf(q,i))>=0){found.push({from:pos+i,to:pos+i+q.length});i+=q.length;}});return found;}
+  function report(){const n=hits().length;result.textContent=query.value?n+' match'+(n===1?'':'es'):'Enter text to search';}
+  const findNext=button('Find next match',()=>{const matches=hits();if(!matches.length){report();return;}const hit=matches.find(x=>x.from>=editor.state.selection.to)??matches[0];findDialog.close();editor.chain().focus().setTextSelection(hit).scrollIntoView().run();});
+  const replaceAll=button('Replace all matches',()=>{if(!editor||blocked||composing)return;const matches=hits();if(!matches.length){report();return;}if(!window.confirm('Replace '+matches.length+' matching text occurrence(s)?'))return;try{const tr=editor.state.tr;for(const hit of matches.reverse())tr.insertText(replacement.value,hit.from,hit.to);tr.doc.check();checkRich(snapshot(tr.doc.toJSON()));editor.view.dispatch(tr);report();note.textContent='Replaced '+matches.length+' occurrence(s).';}catch(e){result.textContent=e.message;}});
+  const closeFind=button('Close',()=>findDialog.close());findDialog.append(findHeading,queryField,replaceField,result,findNext,replaceAll,closeFind);panel.append(findDialog);query.addEventListener('input',report);
+  function openFind(withReplace){if(!editor||!active||blocked||composing)return;replaceField.hidden=!withReplace;replaceAll.hidden=!withReplace;report();findDialog.showModal();query.focus();}
+  const findPanelButton=button('Find & replace',()=>openFind(true));findPanelButton.setAttribute('aria-label','Open find and replace');
+  doc.addEventListener('keydown',event=>{if(!active)return;if((event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()==='f'&&!findDialog.open){event.preventDefault();openFind(false);}else if(event.key==='Escape'&&doc.body.classList.contains('office-focus-mode')&&!doc.querySelector('dialog[open]'))focusToggle.click();});
+  viewBar.append(zoomLabel,rulerToggle,academicToggle,findPanelButton,focusToggle);
+  // Keep the original menu controls available; their command handlers and tests remain valid.
+  ribbon.replaceChildren(menuBar,primary,viewBar);
+
  }
  mode(false);refresh();
  if(rich)enter();
