@@ -24,3 +24,5 @@ Added native merged-cell Word export/import with rectangular occupancy checks an
 
 ## Recovery and page-break fixes
 Footnote node-view creation uses the ProseMirror view passed to the constructor, not the editor's view getter before initialization. Explicit page breaks preserve consecutive blank pages; footer widgets are ordered after page gaps at the end of a document. Saved historical revisions can be recovered as new documents without changing the original ID, record or history. This is intentionally copy recovery, not an in-place destructive rollback. All changes require exact-revision browser verification.
+
+Current-document Markdown export now has its own command, with semantic conversion, footnote definitions, explicit layout-loss confirmation and rejection of unsupported structures. Original Markdown recovery remains separate. Native Office JSON remains the lossless interchange format.
