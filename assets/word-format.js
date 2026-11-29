@@ -1,6 +1,6 @@
 // Bounded, local OOXML interchange. No remote service, macros or silent removal of unsupported content.
 import {validateRich,safeLink} from './rich-format.js';
-import {PAGE_DEFAULTS,HIGHLIGHTS,imageBytes,imageSource,validImage,V2_FONT_NAMES,validPointSize,validColor,colorCSS,validParagraphValue} from './page-format.js';
+import {PAGE_DEFAULTS,HIGHLIGHTS,imageBytes,imageSource,validImage,V2_FONT_NAMES,validPointSize,validColor,colorCSS,validParagraphValue,footnoteIndex} from './page-format.js';
 import {DEFAULT_LAYOUT,validateLayout,FONTS,SIZES,COLORS,SPACING,ALIGN} from './authoring-format.js';
 const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -66,9 +66,10 @@ const dims=p=>p.paper==='A4'?[11906,16838]:[12240,15840];
 function pageXml(layout,refs=''){const p=validateLayout(layout??DEFAULT_LAYOUT);let [w,h]=dims(p);if(p.orientation==='landscape')[w,h]=[h,w];const m=twips(p.margin);return '<w:sectPr>'+refs+'<w:pgSz w:w="'+w+'" w:h="'+h+'"'+(p.orientation==='landscape'?' w:orient="landscape"':'')+'/><w:pgMar w:top="'+m+'" w:right="'+m+'" w:bottom="'+m+'" w:left="'+m+'" w:header="454" w:footer="454" w:gutter="0"/></w:sectPr>';}
 const tag=(n,v)=>'<w:'+n+' w:val="'+esc(v)+'"/>';
 export function exportWord(rich){
- validateRich(rich,true);const rels=[],numbering=[],parts={},extraRels=[],overrides=[];let nextLink=1,nextNum=1,nextImage=1;
+ validateRich(rich,true);const rels=[],numbering=[],parts={},extraRels=[],overrides=[];let nextLink=1,nextNum=1,nextImage=1;const notes=footnoteIndex(rich.content);
  function inline(n){
   if(n.type==='hardBreak')return '<w:r><w:br/></w:r>';
+  if(n.type==='officeFootnote')return '<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="'+notes.get(n.attrs.id).number+'"/></w:r>';
   if(n.type!=='text')fail('Unsupported inline '+n.type+'. Export native Office JSON or LaTeX instead.');
   let props='',link=null;
   for(const m of n.marks??[]){
@@ -132,6 +133,7 @@ export function exportWord(rich){
   }
   fail('Unsupported block '+n.type+'. Export native Office JSON or LaTeX instead.');
  }
+ if(notes.size){parts['word/footnotes.xml']=xml('<w:footnotes xmlns:w="'+W+'"><w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>'+Array.from(notes.values(),n=>'<w:footnote w:id="'+n.number+'"><w:p><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> '+esc(n.text)+'</w:t></w:r></w:p></w:footnote>').join('')+'</w:footnotes>');extraRels.push({id:'rFootnotes',type:'footnotes',target:'footnotes.xml'});overrides.push('<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>');}
  let refs='';
  const page=rich.page??PAGE_DEFAULTS;
  if(page.mode==='pages')for(const type of ['header','footer']){
@@ -169,7 +171,7 @@ function one(n,k){const list=children(n).filter(x=>x.namespaceURI===W&&x.localNa
 const on=n=>!['0','false','off'].includes(val(n));
 export async function importWord(input){
  const zip=await readWordPackage(input);
- if(zip.names.some(n=>/^word\/(?:embeddings\/|activeX\/|vba|footnotes|endnotes|comments|charts\/)/i.test(n)))fail('Notes, embedded objects and macro content are not supported.');
+ if(zip.names.some(n=>/^word\/(?:embeddings\/|activeX\/|vba|endnotes|comments|charts\/)/i.test(n)))fail('Endnotes, comments, embedded objects and macro content are not supported.');
  const document=parseXml(await zip.get('word/document.xml'),'document'),body=one(document,'body');if(!body)fail('Missing Word document body.');
  const relationships=new Map(),localParts=new Map(),seenRels=new Set();const relText=await zip.get('word/_rels/document.xml.rels',false);
  if(relText){const root=parseXml(relText,'Relationships',PKG);for(const r of children(root)){
@@ -178,15 +180,16 @@ export async function importWord(input){
   if(!id||!target||seenRels.has(id))fail('Invalid or duplicate relationship.');seenRels.add(id);
   if(type===R+'/hyperlink'){if(r.getAttribute('TargetMode')!=='External'||!safeLink(target))fail('Unsafe hyperlink.');relationships.set(id,target);}
   else if(r.getAttribute('TargetMode')==='External')fail('External Word content is not supported.');
-  else if([R+'/image',R+'/header',R+'/footer'].includes(type)){
-   const kind=type.slice(R.length+1),pattern=kind==='image'?/^media\/[A-Za-z0-9_.-]+\.(png|jpe?g)$/i:new RegExp('^'+kind+'[0-9]+\\.xml$');
+  else if([R+'/image',R+'/header',R+'/footer',R+'/footnotes'].includes(type)){
+   const kind=type.slice(R.length+1),pattern=kind==='footnotes'?/^footnotes\.xml$/:kind==='image'?/^media\/[A-Za-z0-9_.-]+\.(png|jpe?g)$/i:new RegExp('^'+kind+'[0-9]+\\.xml$');
    if(!pattern.test(target)||target.includes('..'))fail('Unsafe relationship target.');localParts.set(id,{kind,target});
   }
  }}
+ const noteParts=[...localParts.values()].filter(p=>p.kind==='footnotes'),footnotes=new Map(),usedNotes=new Set();if(noteParts.length>1)fail('Multiple footnote parts.');if(noteParts.length){const root=parseXml(await zip.get('word/'+noteParts[0].target),'footnotes');check(root,['footnote']);for(const node of children(root)){const type=attr(node,'type');if(type==='separator'||type==='continuationSeparator')continue;if(type&&type!=='normal')fail('Unsupported footnote type.');const id=attr(node,'id');if(!/^\d+$/.test(id??'')||footnotes.has(id)||footnotes.size>=256)fail('Invalid footnote ID or limit.');check(node,['p']);const paragraphs=children(node);if(paragraphs.length!==1)fail('Multi-paragraph notes not supported.');const p=paragraphs[0];check(p,['r']);let value='';for(const r of children(p)){check(r,['rPr','footnoteRef','t']);const pr=one(r,'rPr');if(pr){check(pr,['vertAlign']);if(val(one(pr,'vertAlign'))!=='superscript')fail('Styled footnote not supported.');}for(const t of children(r))if(t.localName==='t')value+=t.textContent;}value=value.trim();if(!value||value.length>2000)fail('Unsupported footnote text.');footnotes.set(id,value);}}
  const numbers=new Map();const numText=await zip.get('word/numbering.xml',false);
  if(numText){const root=parseXml(numText,'numbering'),abstract=new Map();for(const a of children(root).filter(x=>x.localName==='abstractNum')){const l=children(a).filter(x=>x.localName==='lvl');if(l.length!==1||attr(l[0],'ilvl')!=='0')continue;const fmt=val(one(l[0],'numFmt')),start=Number(val(one(l[0],'start'))??1);if(['bullet','decimal'].includes(fmt)&&Number.isInteger(start)&&start>=1&&start<=100000)abstract.set(attr(a,'abstractNumId'),{type:fmt==='bullet'?'bulletList':'orderedList',start});}for(const n of children(root).filter(x=>x.localName==='num')){if(children(n).some(x=>x.localName==='lvlOverride'))continue;const a=abstract.get(val(one(n,'abstractNumId')));if(a)numbers.set(attr(n,'numId'),a);}}
  function run(n,href){
-  check(n,['rPr','t','br','tab']);const r=one(n,'rPr'),marks=[],typ={};if(r){check(r,['b','i','strike','u','rFonts','sz','color','vertAlign','shd','highlight']);for(const x of children(r)){
+  check(n,['rPr','t','br','tab','footnoteReference']);const reference=one(n,'footnoteReference');if(reference){if(href||children(n).some(c=>!['rPr','footnoteReference'].includes(c.localName)))fail('Complex footnote reference.');const id=attr(reference,'id');if(!footnotes.has(id)||usedNotes.has(id))fail('Missing or duplicate footnote reference.');usedNotes.add(id);return [{type:'officeFootnote',attrs:{id:crypto.randomUUID(),text:footnotes.get(id)}}];}const r=one(n,'rPr'),marks=[],typ={};if(r){check(r,['b','i','strike','u','rFonts','sz','color','vertAlign','shd','highlight']);for(const x of children(r)){
    if(['b','i','strike'].includes(x.localName)){if(on(x))marks.push({type:{b:'bold',i:'italic',strike:'strike'}[x.localName]});}
    else if(x.localName==='u'){if(val(x)==='single')marks.push({type:'underline'});else if(val(x)!=='none')fail('Unsupported underline.');}
    else if(x.localName==='vertAlign'){const kind=val(x);if(!['subscript','superscript','baseline'].includes(kind))fail('Unsupported vertical alignment.');if(kind!=='baseline')marks.push({type:kind});}
@@ -268,5 +271,5 @@ export async function importWord(input){
   if(p.num!==null){const spec=numbers.get(p.num);if(listId!==p.num){list={type:spec.type,...(spec.type==='orderedList'?{attrs:{start:spec.start}}:{}),content:[]};result.push(list);listId=p.num;}list.content.push({type:'listItem',content:[p.node]});}
   else{list=null;listId=null;result.push(p.node);}
  }
- return validateRich({version:2,originalMarkdown:'',content:{type:'doc',content:result.length?result:[{type:'paragraph'}]},layout,page},true);
+ if(usedNotes.size!==footnotes.size)fail('Unreferenced footnote content cannot be discarded.');return validateRich({version:2,originalMarkdown:'',content:{type:'doc',content:result.length?result:[{type:'paragraph'}]},layout,page},true);
 }

@@ -3,7 +3,7 @@ import {validTypography,validateLayout,ALIGN,SPACING} from './authoring-format.j
 import {isEquation,validateEquation,equationRecovery,EQUATION_COUNT_LIMIT} from './equation-format.js';
 import {academicIndex,validateAcademicAttrs,academicText} from './academic-format.js';
 import {researchIndex,validateResearchAttrs,citationText,bibliographyText,sourceText} from './research-format.js';
-import {validatePageSettings,validImage,validateV2Mark,validGuestTypography,validParagraphValue} from './page-format.js';
+import {validatePageSettings,validImage,validateV2Mark,validGuestTypography,validParagraphValue,validFootnote,footnoteIndex} from './page-format.js';
 export const RICH_VERSION=1;
 const nodes=new Set(['doc','paragraph','text','heading','blockquote','bulletList','orderedList','listItem','codeBlock','hardBreak','horizontalRule','table','tableRow','tableHeader','tableCell','inlineEquation','displayEquation','academicBlock','academicReference','researchCatalog','researchCitation']);
 const marks=new Set(['bold','italic','code','strike','underline','link','typography']);
@@ -19,7 +19,8 @@ export function validateRich(rich,guest=false){
  if(v2)validatePageSettings(rich.page);
  let count=0,text=0,equations=0;
  function visit(n,depth,parent=null){
-  if(!n||(!nodes.has(n.type)&&!(v2&&['officeImage','officePageBreak'].includes(n.type)))||depth>40||++count>30000||Object.keys(n).some(k=>!['type','attrs','marks','content','text'].includes(k)))throw new Error('Invalid structured document node.');
+  if(!n||(!nodes.has(n.type)&&!(v2&&['officeImage','officePageBreak','officeFootnote'].includes(n.type)))||depth>40||++count>30000||Object.keys(n).some(k=>!['type','attrs','marks','content','text'].includes(k)))throw new Error('Invalid structured document node.');
+  if(v2&&n.type==='officeFootnote'){if(parent!=='paragraph'||n.text!==undefined||n.marks!==undefined||n.content!==undefined||!validFootnote(n.attrs))throw Error('Invalid footnote.');text+=n.attrs.text.length;return;}
   if(v2&&['officeImage','officePageBreak'].includes(n.type)){if(parent!=='doc'||n.text!==undefined||n.marks!==undefined||n.content!==undefined||(n.type==='officeImage'?!validImage(n.attrs):n.attrs&&Object.keys(n.attrs).length))throw Error('Invalid page break or embedded image.');return;}
   if(isEquation(n.type)){if(n.type==='inlineEquation'?!['paragraph','heading'].includes(parent):!['doc','blockquote','listItem','tableCell','tableHeader','academicBlock'].includes(parent))throw Error('Invalid equation placement.');validateEquation(n.type,n.attrs);if(++equations>EQUATION_COUNT_LIMIT||n.text!==undefined||n.marks!==undefined||n.content!==undefined)throw Error('Invalid equation node or equation limit exceeded.');text+=n.attrs.latex.length;return;}
   if(n.type==='researchCatalog'||n.type==='researchCitation'){validateResearchAttrs(n.type,n.attrs);if(n.content!==undefined||n.text!==undefined||n.marks!==undefined)throw Error('Invalid research node.');return;}
@@ -56,14 +57,14 @@ export function validateRich(rich,guest=false){
   if(n.content!==undefined){if(!Array.isArray(n.content))throw new Error('Invalid content.');for(const c of n.content)visit(c,depth+1,n.type);}
  }
  visit(rich.content,0);
- academicIndex(rich.content);researchIndex(rich.content);
+ academicIndex(rich.content);researchIndex(rich.content);if(v2)footnoteIndex(rich.content);
  if(text>200000||JSON.stringify(rich).length>1000000)throw new Error('Structured document exceeds storage limit.');
  return rich;
 }
 export function richText(node){
  let targets;try{targets=academicIndex(node);}catch{targets=new Map();}
  let research;try{research=researchIndex(node);}catch{research={numbers:new Map(),sources:new Map(),ordered:[]};}
- function walk(n){if(isEquation(n.type))return equationRecovery(n);if(n.type==='officeImage')return '[Image: '+n.attrs.alt+']';if(n.type==='officePageBreak')return '\n';if(n.type==='text')return n.text;if(n.type==='academicReference')return academicText(n,targets);if(n.type==='researchCitation')return citationText(research,n.attrs.sourceId)+' {cite:'+n.attrs.sourceId+'}';if(n.type==='researchCatalog')return 'Bibliography '+bibliographyText(research)+' Source catalogue '+n.attrs.sources.map(sourceText).join(' ');const body=(n.content??[]).map(walk).join(n.type==='paragraph'||n.type==='heading'?'':' ');return n.type==='academicBlock'?academicText(n,targets)+' '+body:body;}
+ function walk(n){if(isEquation(n.type))return equationRecovery(n);if(n.type==='officeImage')return '[Image: '+n.attrs.alt+']';if(n.type==='officePageBreak')return '\n';if(n.type==='officeFootnote')return ' [Note: '+n.attrs.text+']';if(n.type==='text')return n.text;if(n.type==='academicReference')return academicText(n,targets);if(n.type==='researchCitation')return citationText(research,n.attrs.sourceId)+' {cite:'+n.attrs.sourceId+'}';if(n.type==='researchCatalog')return 'Bibliography '+bibliographyText(research)+' Source catalogue '+n.attrs.sources.map(sourceText).join(' ');const body=(n.content??[]).map(walk).join(n.type==='paragraph'||n.type==='heading'?'':' ');return n.type==='academicBlock'?academicText(n,targets)+' '+body:body;}
  return walk(node);
 }
 

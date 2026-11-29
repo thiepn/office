@@ -64,6 +64,7 @@ export function exportPublication(rich,{title='Untitled',author='',template='art
    case 'doc':return children();
    case 'text':return text(n);
    case 'officePageBreak':return '\\newpage\n';
+   case 'officeFootnote':return cmd('footnote',texText(n.attrs.text));
    case 'paragraph':{let s=children();if(n.attrs?.officeSpacing||n.attrs?.officeIndent||n.attrs?.officeRightIndent||n.attrs?.officeFirstLine||n.attrs?.officeBefore||n.attrs?.officeAfter)warn('Publication template overrides local line spacing.');const align={left:'flushleft',right:'flushright',center:'center'}[n.attrs?.officeAlign];return (align?env(align,s):s)+'\n\n';}
    case 'heading':{const level=n.attrs?.level??1;if(level>3)warn('Publication template maps lower headings to an unnumbered paragraph heading.');return cmd(style.heading[level-1]??'paragraph',children())+'\n';}
    case 'hardBreak':return '\\\\{}\n';

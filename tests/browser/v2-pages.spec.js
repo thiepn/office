@@ -47,3 +47,12 @@ test('V2 Word roundtrip retains merged table geometry and text',async({page},tes
   return {original:table,actual:back.content.content[0],bytes:Array.from(bytes)};
  });expect(result.actual).toEqual(result.original);const {writeFile}=await import('node:fs/promises');await writeFile(testInfo.outputPath('v2-merged-table.docx'),Buffer.from(result.bytes));
 });
+
+test('V2 editable footnotes persist, renumber and roundtrip as native Word footnotes',async({page},testInfo)=>{
+ const editor=await create(page);await editor.fill('Statement');
+ await menu(page,'Insert');page.once('dialog',d=>d.accept('Supporting detail'));await page.getByRole('button',{name:'Insert footnote',exact:true}).click();await expect(editor.locator('[data-office-footnote]')).toHaveText('1');await expect(page.getByRole('region',{name:'Document footnotes'})).toContainText('Supporting detail');
+ page.once('dialog',d=>d.accept('Updated note'));await page.getByRole('button',{name:'Edit footnote 1'}).click();await expect(page.getByRole('region',{name:'Document footnotes'})).toContainText('Updated note');await expect(page.getByRole('status')).toHaveText('Saved locally');
+ await page.reload();await expect(editor.locator('[data-office-footnote]')).toHaveText('1');await expect(page.getByRole('region',{name:'Document footnotes'})).toContainText('Updated note');
+ await menu(page,'File');const pending=page.waitForEvent('download');await page.getByRole('button',{name:'Download Word (.docx)'}).click();const dl=await pending,path=testInfo.outputPath('v2-footnotes.docx');await dl.saveAs(path);
+ await page.getByRole('link',{name:'All documents'}).click();page.once('dialog',d=>d.accept());await page.getByLabel('Choose Word document').setInputFiles(path);await expect(editor.locator('[data-office-footnote]')).toHaveText('1');await expect(page.getByRole('region',{name:'Document footnotes'})).toContainText('Updated note');
+});

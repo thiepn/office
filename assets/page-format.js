@@ -38,3 +38,7 @@ export const colorCSS=v=>COLORS[v]??v;
 export function validGuestTypography(a){return !!a&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).every(k=>['font','size','color'].includes(k))&&(a.font==null||Object.hasOwn(V2_FONTS,a.font))&&(a.size==null||validPointSize(a.size))&&(a.color==null||validColor(a.color));}
 export const PARAGRAPH_LIMITS=Object.freeze({officeIndent:180,officeRightIndent:180,officeFirstLine:72,officeBefore:72,officeAfter:72});
 export function validParagraphValue(k,v){return Object.hasOwn(PARAGRAPH_LIMITS,k)&&(v===null||Number.isInteger(v)&&v<=(PARAGRAPH_LIMITS[k])&&v>=(k==='officeFirstLine'?-72:0));}
+
+export const FOOTNOTE_LIMIT=256;
+export function validFootnote(a){return !!a&&typeof a==='object'&&Object.keys(a).sort().join('|')==='id|text'&&typeof a.id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(a.id)&&typeof a.text==='string'&&a.text.trim().length>0&&a.text.length<=2000&&!/[\x00-\x08\x0b-\x1f\x7f]/.test(a.text);}
+export function footnoteIndex(root){const notes=new Map();function visit(n){if(n.type==='officeFootnote'){if(!validFootnote(n.attrs)||notes.has(n.attrs.id)||notes.size>=FOOTNOTE_LIMIT)throw Error('Invalid or duplicate footnote, or note limit exceeded.');notes.set(n.attrs.id,{...n.attrs,number:notes.size+1});}for(const c of n.content??[])visit(c);}visit(root);return notes;}

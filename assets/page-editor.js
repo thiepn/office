@@ -1,7 +1,7 @@
 import {Extension,Mark,Node} from '@tiptap/core';
 import {Plugin,PluginKey,NodeSelection} from '@tiptap/pm/state';
 import {Decoration,DecorationSet} from '@tiptap/pm/view';
-import {HIGHLIGHTS,validImage,pageHeight,PAGE_LIMIT,IMAGE_LIMIT,V2_FONT_NAMES,validPointSize} from './page-format.js';
+import {HIGHLIGHTS,validImage,pageHeight,PAGE_LIMIT,IMAGE_LIMIT,V2_FONT_NAMES,validPointSize,validFootnote} from './page-format.js';
 import {pageWidth,DEFAULT_LAYOUT} from './authoring-format.js';
 
 export const OfficeImage=Node.create({
@@ -14,6 +14,13 @@ export const OfficePageBreak=Node.create({
  name:'officePageBreak',group:'block',atom:true,selectable:true,
  parseHTML(){return [{tag:'div[data-office-page-break]'}];},
  renderHTML(){return ['div',{'data-office-page-break':'',role:'separator','aria-label':'Page break'},'Page break'];}
+});
+export const OfficeFootnote=Node.create({
+ name:'officeFootnote',group:'inline',inline:true,atom:true,selectable:true,marks:'',
+ addAttributes(){return {id:{default:''},text:{default:''}};},
+ // Deliberately do not reconstruct an identity from arbitrary pasted HTML.
+ renderHTML({node}){return ['span',{'data-office-footnote':node.attrs.id,'aria-label':'Footnote: '+node.attrs.text, title:node.attrs.text},'⁎'];},
+ addNodeView(){return ({node,editor})=>{const dom=editor.view.dom.ownerDocument.createElement('span');dom.contentEditable='false';dom.className='office-footnote-ref';function render(n){dom.dataset.officeFootnote=n.attrs.id;dom.title=n.attrs.text;dom.setAttribute('aria-label','Footnote: '+n.attrs.text);dom.textContent='⁎';}render(node);return {dom,update(n){if(n.type.name!=='officeFootnote')return false;render(n);return true;},ignoreMutation(){return true;}};};}
 });
 export const Highlight=Mark.create({
  name:'highlight',addAttributes(){return {color:{default:HIGHLIGHTS[0]}};},

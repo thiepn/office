@@ -34,3 +34,10 @@ test('native Word serializes horizontal and vertical table merges without duplic
  const z=await readWordPackage(exportWord(r)),xml=await z.get('word/document.xml');
  assert.match(xml,/<w:gridSpan w:val="2"\/>/);assert.match(xml,/<w:vMerge w:val="restart"\/>/);assert.match(xml,/<w:vMerge\/>/);assert.equal(xml.match(/Merged vertically/g).length,1);
 });
+
+test('guest footnotes retain identity in native format and generate native Word parts',async()=>{
+ const id='11111111-1111-4111-8111-111111111111',n={type:'officeFootnote',attrs:{id,text:'A source & explanation.'}};
+ const r={version:2,originalMarkdown:'',page:{...PAGE_DEFAULTS},content:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'Statement'},n]}]}};
+ assert.equal(validateRich(r,true),r);assert.throws(()=>validateRich(r));assert.throws(()=>validateRich({...r,content:{type:'doc',content:[{type:'paragraph',content:[n,n]}]}},true),/duplicate footnote/);
+ const zip=await readWordPackage(exportWord(r));assert.match(await zip.get('word/document.xml'),/w:footnoteReference w:id="1"/);assert.match(await zip.get('word/footnotes.xml'),/A source &amp; explanation\./);
+});
