@@ -62,3 +62,47 @@ test('V2 professional chrome retains outline access and keyboard menu navigation
  await expect(shortcut).toBeVisible();await expect(editor).toContainText('Professional workspace');
  await page.screenshot({path:testInfo.outputPath('v2-professional-phone.png'),fullPage:true});
 });
+
+test('professional workspace view controls, academic tools and contextual formatting',async({page},testInfo)=>{
+ await page.setViewportSize({width:1440,height:900});
+ const editor=await create(page);await page.getByLabel('Document title').fill('Academic writing workspace');await editor.fill('Research results and mathematical reasoning');
+ await expect(page.getByRole('status')).toHaveText('Saved locally');
+ await expect(page.locator('.office-page-status')).toHaveText('1 page');
+ const zoom=page.getByLabel('Document zoom');const zoomHost=page.locator('.visual-page-frame>div:has(>.ProseMirror)');
+ await zoom.selectOption('0.75');await expect.poll(()=>zoomHost.evaluate(e=>Number(getComputedStyle(e).zoom))).toBeCloseTo(.75,2);
+ await expect(page.locator('.office-page-status')).toHaveText('1 page');
+ await zoom.selectOption('1.25');await expect.poll(()=>zoomHost.evaluate(e=>Number(getComputedStyle(e).zoom))).toBeCloseTo(1.25,2);
+ await expect(page.locator('.office-page-status')).toHaveText('1 page');
+ await zoom.selectOption('1');
+ const margin=page.getByLabel('Adjust page margins on ruler');await expect(margin).toBeVisible();await margin.focus();await page.keyboard.press('ArrowRight');await expect(page.locator('.office-ruler-value')).toHaveText('25 mm margins');await expect(page.getByRole('status')).toHaveText('Saved locally');
+ await editor.locator('p').first().click();await page.keyboard.press('Home');await page.keyboard.press('Shift+End');
+ await expect(page.getByRole('group',{name:'Contextual editing'})).toBeVisible();
+ await page.getByRole('button',{name:'Context: Bold',exact:true}).click();await expect(editor.locator('strong')).toContainText('Research results');
+ await editor.click();await page.getByRole('button',{name:'Academic tools',exact:true}).click();
+ const academic=page.getByRole('complementary',{name:'Academic workspace'});await expect(academic).toBeVisible();await expect(academic).toContainText('0 equations');
+ await page.screenshot({path:testInfo.outputPath('v2-academic-desktop.png'),fullPage:true});
+ await page.getByRole('button',{name:'Focus mode',exact:true}).click();await expect(page.locator('.modern-toolbar')).toBeHidden();await expect(page.getByRole('button',{name:'Exit focus'})).toBeVisible();
+ await page.keyboard.press('Escape');await expect(page.locator('.modern-toolbar')).toBeVisible();
+ await page.getByRole('button',{name:'Academic tools',exact:true}).click();
+ await page.getByRole('button',{name:'Open find and replace'}).click();
+ const find=page.getByRole('dialog',{name:'Find and replace'});await find.getByLabel('Find query').fill('Research');await expect(find).toContainText('1 match');
+ await find.getByRole('button',{name:'Find next match'}).click();await expect(find).toBeHidden();
+ await expect.poll(()=>page.evaluate(()=>window.getSelection()?.toString())).toBe('Research');
+ await editor.click();await page.setViewportSize({width:820,height:1180});
+ await page.screenshot({path:testInfo.outputPath('v2-professional-tablet.png'),fullPage:true});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(820);
+ await page.setViewportSize({width:390,height:844});await page.screenshot({path:testInfo.outputPath('v2-professional-mobile.png'),fullPage:true});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+ await page.setViewportSize({width:1440,height:900});await page.reload();
+ await expect(editor.locator('strong')).toContainText('Research results');await expect(page.locator('.office-ruler-value')).toHaveText('25 mm margins');await expect(zoom).toHaveValue('1');
+ await page.getByRole('link',{name:'All documents'}).click();await page.getByRole('button',{name:'Grid view',exact:true}).click();await expect(page.locator('.document-card-sheet')).toContainText('Research results');
+ await page.screenshot({path:testInfo.outputPath('v2-library-grid.png'),fullPage:true});
+});
+test('professional custom table dialog uses existing table transactions',async({page})=>{
+ const editor=await create(page);await editor.fill('Table demonstration');
+ await page.locator('.modern-menu summary').filter({hasText:/^Table$/}).click();await page.getByRole('button',{name:'Insert custom table',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Insert custom table'});await dialog.getByLabel('Table rows').fill('2');await dialog.getByLabel('Table columns').fill('4');await dialog.getByRole('button',{name:'Create table'}).click();
+ await expect(editor.locator('table tr')).toHaveCount(2);await expect(editor.locator('table tr').first().locator('th')).toHaveCount(4);
+ await editor.locator('table th').first().click();await expect(page.getByRole('group',{name:'Contextual editing'})).toBeVisible();await page.getByRole('button',{name:'Context: Add row',exact:true}).click();
+ await expect(editor.locator('table tr')).toHaveCount(3);await expect(page.getByRole('status')).toHaveText('Saved locally');
+});
