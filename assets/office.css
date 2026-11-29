@@ -291,7 +291,13 @@
  .office-ruler-ticks span.major{height:15px;font-size:9px}
  .office-ruler-shade{position:absolute;top:0;bottom:0;width:var(--ruler-margin,9.52%);background:#dce6f65e;pointer-events:none}
  .office-ruler-shade.start{left:0;border-right:1px solid #97aaca}.office-ruler-shade.end{right:0;border-left:1px solid #97aaca}
- .office-ruler input[type=range]{position:absolute;left:2px;bottom:0;width:25%;height:16px;min-height:16px;margin:0;accent-color:#2059b8;cursor:ew-resize;opacity:.9}
+ .office-ruler input[type=range]{position:absolute;left:5%;bottom:0;width:10%;height:13px;min-height:13px;margin:0;appearance:none;background:transparent;cursor:ew-resize;opacity:1}
+ .office-ruler input[type=range]::-webkit-slider-runnable-track{background:transparent;height:13px}
+ .office-ruler input[type=range]::-moz-range-track{background:transparent;height:13px}
+ .office-ruler input[type=range]::-webkit-slider-thumb{appearance:none;width:10px;height:12px;background:#2059b8;border:1px solid #fff;clip-path:polygon(0 0,100% 0,100% 60%,50% 100%,0 60%)}
+ .office-ruler input[type=range]::-moz-range-thumb{width:10px;height:12px;background:#2059b8;border:1px solid #fff;border-radius:2px}
+ .office-ruler input[type=range]:focus-visible{outline:2px solid #2059b8;outline-offset:1px}
+ .office-ruler input[type=range]:disabled{opacity:.4;cursor:default}
  .office-ruler-value{position:absolute;right:5px;top:4px;padding:2px 4px;background:#fffdfd;font-size:10px;color:#35445b;pointer-events:none}
  .office-ruler-unavailable{display:none}
  .office-modern-editor .modern-authoring .visual-work.academic-open{grid-template-columns:216px minmax(0,1fr) 252px}
