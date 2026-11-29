@@ -3,7 +3,7 @@ import {validateSyncDocument} from './sync-contract.js';
 const MAX=64000000;
 function validate(records){
  if(!Array.isArray(records)||records.length>500)throw Error('Backup requires at most 500 documents.');
- const ids=new Set();for(const d of records){validateSyncDocument(d);if(ids.has(d.id))throw Error('Duplicate document ID.');ids.add(d.id);}
+ const ids=new Set();for(const d of records){validateSyncDocument(d,true);if(ids.has(d.id))throw Error('Duplicate document ID.');ids.add(d.id);}
  return records;
 }
 export async function createGuestBackup(records){
