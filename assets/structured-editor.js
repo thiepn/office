@@ -23,12 +23,12 @@ export function validateStructuredImport(rich){
  if(!preserved(rich.content,node.toJSON()))throw new Error('Structured file does not round-trip through the editor schema.');
  return rich;
 }
-export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,initialRich,onPrintTitle,onEquationExport,onBibExport}){
+export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,initialRich,onPrintTitle,onEquationExport,onBibExport,modern=false}){
  const doc=paper.ownerDocument;
  const el=(tag,text)=>{const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
  const button=(text,fn)=>{const b=el('button',text);b.type='button';b.addEventListener('click',fn);return b;};
  const controls=el('div');controls.className='visual-mode';controls.setAttribute('role','group');controls.setAttribute('aria-label','Editing mode');
- const source=button('Markdown source',()=>leave()),visual=button('Visual editor (beta)',()=>enter()),convert=button('Upgrade to structured document',()=>upgrade());
+ const source=button('Markdown source',()=>leave()),visual=button(modern?'Visual editor':'Visual editor (beta)',()=>enter()),convert=button('Upgrade to structured document',()=>upgrade());
  controls.append(source,visual,convert);
  const note=el('p','Markdown remains the original document format. Visual compatibility mode does not convert records.');note.className='visual-note';note.setAttribute('aria-live','polite');
  const panel=el('section');panel.className='visual-panel';panel.hidden=true;panel.setAttribute('aria-label','Visual authoring');
@@ -145,6 +145,35 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
  const print=button('Print / Save PDF',()=>{if(!active||!editor||blocked||composing)return;const old=doc.title;doc.title=onPrintTitle?.()||old;doc.body.classList.add('office-printing');const clean=()=>{doc.body.classList.remove('office-printing');doc.title=old;};window.addEventListener('afterprint',clean,{once:true});try{window.print();}catch{clean();}});pageSettings.append(print);
  tool('Toggle header row',e=>e.chain().focus().toggleHeaderRow().run(),{richOnly:true,can:e=>e.can().toggleHeaderRow()});
  tool('Toggle header column',e=>e.chain().focus().toggleHeaderColumn().run(),{richOnly:true,can:e=>e.can().toggleHeaderColumn()});
+ if(modern){
+  panel.classList.add('modern-authoring');controls.classList.add('modern-mode');
+  const primary=el('div');primary.className='modern-toolbar';
+  const menuBar=el('div');menuBar.className='modern-menu-bar';
+  const categories=new Map();
+  function group(name){if(categories.has(name))return categories.get(name);const details=el('details');details.className='modern-menu';const summary=el('summary',name),items=el('div');items.className='modern-menu-items';details.append(summary,items);menuBar.append(details);categories.set(name,items);details.addEventListener('toggle',()=>{if(details.open)for(const other of menuBar.querySelectorAll('details'))if(other!==details)other.open=false;});return items;}
+  const file=group('File'),edit=group('Edit'),insert=group('Insert'),format=group('Format'),table=group('Table'),refs=group('References'),view=group('View');
+  file.append(structuredExport,print,publicationButton);view.append(source,visual);controls.hidden=true;
+  const outlineToggle=button('Toggle outline',()=>{outline.hidden=!outline.hidden;work.classList.toggle('outline-hidden',outline.hidden);});view.append(outlineToggle);
+  const symbols={'Undo':'↶','Redo':'↷','Bold':'B','Italic':'I','Underline':'U','Strike':'S','Bullets':'• List','Numbered list':'1. List'};
+  for(const b of [...tools.children]){
+   const name=b.textContent;
+   if(Object.hasOwn(symbols,name)){b.setAttribute('aria-label',name);b.title=name;b.textContent=symbols[name];primary.append(b);}
+   else if(/equation|academic|citation|research|reference/i.test(name))refs.append(b);
+   else if(/row|column|cell|table/i.test(name))table.append(b);
+   else if(name==='Link'||name==='Remove link')insert.append(b);
+   else format.append(b);
+  }
+  for(const node of [...typography.children]){const label=node.querySelector('span')?.textContent;if(label==='Font family'||label==='Font size')primary.append(node);else format.append(node);}
+  for(const node of [...pageSettings.children])file.append(node);
+  const printShortcut=button('Print',()=>print.click());primary.prepend(printShortcut);
+  const find=button('Find text',()=>{if(!editor||!active)return;const q=window.prompt('Find text');if(!q)return;let match=null;const start=editor.state.selection.to;editor.state.doc.descendants((n,pos)=>{if(!n.isText||match)return;const i=n.text.indexOf(q,Math.max(0,start-pos));if(i>=0)match={from:pos+i,to:pos+i+q.length};});if(!match)editor.state.doc.descendants((n,pos)=>{if(!n.isText||match)return;const i=n.text.indexOf(q);if(i>=0)match={from:pos+i,to:pos+i+q.length};});if(match){editor.chain().focus().setTextSelection(match).scrollIntoView().run();}else note.textContent='No matching text found.';});edit.append(find);
+  const replace=button('Replace text',()=>{if(!editor||!active||composing)return;const q=window.prompt('Find text to replace');if(!q)return;const replacement=window.prompt('Replace all matches with');if(replacement===null)return;const hits=[];editor.state.doc.descendants((n,pos)=>{if(!n.isText)return;let i=0;while((i=n.text.indexOf(q,i))>=0){hits.push({from:pos+i,to:pos+i+q.length});i+=q.length;}});if(!hits.length){note.textContent='No matching text found.';return;}if(!window.confirm('Replace '+hits.length+' matching text occurrence(s)?'))return;const tr=editor.state.tr;for(const hit of hits.reverse())tr.insertText(replacement,hit.from,hit.to);editor.view.dispatch(tr);note.textContent='Replaced '+hits.length+' occurrence(s).';});edit.append(replace);
+  // Each menu contains real commands from the original editor. Close on Escape or outside pointer.
+  panel.addEventListener('keydown',event=>{if(event.key==='Escape'){for(const d of menuBar.querySelectorAll('details[open]')){d.open=false;d.querySelector('summary').focus();}}});
+  doc.addEventListener('pointerdown',event=>{if(!menuBar.contains(event.target))for(const d of menuBar.querySelectorAll('details[open]'))d.open=false;});
+  menuBar.addEventListener('click',event=>{if(event.target.closest('button')&&!event.target.closest('button').disabled)for(const d of menuBar.querySelectorAll('details[open]'))d.open=false;});
+  ribbon.replaceChildren(menuBar,primary);
+ }
  mode(false);refresh();
  if(rich)enter();
  return {get blocked(){return blocked||composing;},get active(){return active;},get rich(){return rich;}};
