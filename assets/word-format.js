@@ -1,0 +1,174 @@
+// Bounded, local OOXML interchange. No remote service, macros or silent removal of unsupported content.
+import {validateRich,safeLink} from './rich-format.js';
+import {DEFAULT_LAYOUT,validateLayout,FONTS,SIZES,COLORS,SPACING,ALIGN} from './authoring-format.js';
+const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const R='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const PKG='http://schemas.openxmlformats.org/package/2006/relationships';
+const utf=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true});
+const MAX=12000000,EXPANDED=24000000;
+const fail=m=>{throw Error('Word interchange: '+m);};
+const esc=v=>String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+const xml=s=>'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+s;
+const crcTable=Array.from({length:256},(_,n)=>{for(let i=0;i<8;i++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0;});
+export function crc32(bytes){let n=0xffffffff;for(const b of bytes)n=crcTable[(n^b)&255]^(n>>>8);return (n^0xffffffff)>>>0;}
+function bytes(n,write){const a=new Uint8Array(n);write(new DataView(a.buffer));return a;}
+function concat(parts){const size=parts.reduce((s,p)=>s+p.length,0);if(size>EXPANDED)fail('Package too large.');const out=new Uint8Array(size);let at=0;for(const p of parts){out.set(p,at);at+=p.length;}return out;}
+export function zipStore(files){
+ const local=[],central=[];let offset=0;
+ for(const [name,value] of Object.entries(files)){
+  const n=utf.encode(name),data=typeof value==='string'?utf.encode(value):value,crc=crc32(data);
+  const h=bytes(30,d=>{d.setUint32(0,0x04034b50,true);d.setUint16(4,20,true);d.setUint16(6,0x800,true);d.setUint16(12,33,true);d.setUint32(14,crc,true);d.setUint32(18,data.length,true);d.setUint32(22,data.length,true);d.setUint16(26,n.length,true);});
+  const c=bytes(46,d=>{d.setUint32(0,0x02014b50,true);d.setUint16(4,20,true);d.setUint16(6,20,true);d.setUint16(8,0x800,true);d.setUint16(14,33,true);d.setUint32(16,crc,true);d.setUint32(20,data.length,true);d.setUint32(24,data.length,true);d.setUint16(28,n.length,true);d.setUint32(42,offset,true);});
+  local.push(h,n,data);central.push(c,n);offset+=h.length+n.length+data.length;
+ }
+ const c=concat(central),count=Object.keys(files).length;
+ const end=bytes(22,d=>{d.setUint32(0,0x06054b50,true);d.setUint16(8,count,true);d.setUint16(10,count,true);d.setUint32(12,c.length,true);d.setUint32(16,offset,true);});
+ return concat([...local,c,end]);
+}
+export async function readWordPackage(input){
+ if(!(input instanceof Uint8Array)||input.length<22||input.length>MAX)fail('Invalid or oversized ZIP.');
+ const d=new DataView(input.buffer,input.byteOffset,input.byteLength),u16=i=>d.getUint16(i,true),u32=i=>d.getUint32(i,true);
+ let end=-1;for(let i=input.length-22;i>=Math.max(0,input.length-65557);i--)if(u32(i)===0x06054b50&&i+22+u16(i+20)===input.length){end=i;break;}
+ if(end<0||u16(end+4)||u16(end+6)||u16(end+8)!==u16(end+10))fail('Unsupported ZIP directory.');
+ const count=u16(end+10),size=u32(end+12),start=u32(end+16);
+ if(count>256||start+size!==end)fail('Invalid ZIP directory.');
+ const entries=new Map();let p=start,total=0;
+ for(let i=0;i<count;i++){
+  if(p+46>end||u32(p)!==0x02014b50)fail('Malformed ZIP entry.');
+  const flags=u16(p+8),method=u16(p+10),crc=u32(p+16),compressed=u32(p+20),length=u32(p+24),nl=u16(p+28),extra=u16(p+30),comment=u16(p+32),off=u32(p+42);
+  if((flags&1)||![0,8].includes(method)||p+46+nl+extra+comment>end||off+30>start||(total+=length)>EXPANDED||length>MAX)fail('Unsupported or oversized ZIP entry.');
+  const name=dec.decode(input.subarray(p+46,p+46+nl));
+  if(!name||name.startsWith('/')||name.includes('\\')||name.split('/').includes('..')||entries.has(name)||u32(off)!==0x04034b50||u16(off+8)!==method||u16(off+6)&1)fail('Unsafe ZIP path or local entry.');
+  const lnl=u16(off+26),lextra=u16(off+28),data=off+30+lnl+lextra;
+  if(data+compressed>start||dec.decode(input.subarray(off+30,off+30+lnl))!==name)fail('Invalid ZIP bounds.');
+  entries.set(name,{method,crc,compressed,length,data});p+=46+nl+extra+comment;
+ }
+ if(p!==end)fail('Unexpected ZIP directory data.');
+ return {names:[...entries.keys()],async get(name,required=true){
+  const e=entries.get(name);if(!e){if(required)fail('Missing '+name);return null;}
+  let out;if(e.method===0){if(e.length!==e.compressed)fail('Invalid stored ZIP entry.');out=input.slice(e.data,e.data+e.length);}
+  else{
+   if(typeof DecompressionStream==='undefined')fail('Compressed Word files are unavailable in this browser.');
+   let stream;try{stream=new Blob([input.slice(e.data,e.data+e.compressed)]).stream().pipeThrough(new DecompressionStream('deflate-raw'));}catch{fail('Compressed Word files are unavailable in this browser.');}
+   const reader=stream.getReader(),parts=[];let size=0;
+   try{while(true){const r=await reader.read();if(r.done)break;size+=r.value.length;if(size>e.length||size>MAX)fail('Expanded ZIP exceeds declared size.');parts.push(r.value);}}finally{await reader.cancel().catch(()=>{});}
+   out=concat(parts);
+  }
+  if(out.length!==e.length||crc32(out)!==e.crc)fail('ZIP checksum mismatch.');
+  return dec.decode(out);
+ }};
+}
+const FONT={serif:'Georgia',sans:'Arial',mono:'Courier New'};
+const twips=mm=>Math.round(mm*1440/25.4);
+const dims=p=>p.paper==='A4'?[11906,16838]:[12240,15840];
+function pageXml(layout){const p=validateLayout(layout??DEFAULT_LAYOUT);let [w,h]=dims(p);if(p.orientation==='landscape')[w,h]=[h,w];const m=twips(p.margin);return '<w:sectPr><w:pgSz w:w="'+w+'" w:h="'+h+'"'+(p.orientation==='landscape'?' w:orient="landscape"':'')+'/><w:pgMar w:top="'+m+'" w:right="'+m+'" w:bottom="'+m+'" w:left="'+m+'" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr>';}
+const tag=(n,v)=>'<w:'+n+' w:val="'+esc(v)+'"/>';
+export function exportWord(rich){
+ validateRich(rich);const rels=[],numbering=[];let nextLink=1,nextNum=1;
+ function inline(n){
+  if(n.type==='hardBreak')return '<w:r><w:br/></w:r>';
+  if(n.type!=='text')fail('Unsupported inline '+n.type+'. Export native Office JSON or LaTeX instead.');
+  let props='',link=null;
+  for(const m of n.marks??[]){
+   if(m.type==='bold')props+='<w:b/>';else if(m.type==='italic')props+='<w:i/>';else if(m.type==='strike')props+='<w:strike/>';else if(m.type==='underline')props+=tag('u','single');
+   else if(m.type==='code')fail('Inline code requires native Office export.');
+   else if(m.type==='link'){if(!safeLink(m.attrs?.href))fail('Unsafe link.');link=m.attrs.href;}
+   else if(m.type==='typography'){const a=m.attrs;if(a.font){const v=FONT[a.font];props+='<w:rFonts w:ascii="'+v+'" w:hAnsi="'+v+'" w:eastAsia="'+v+'" w:cs="'+v+'"/>';}if(a.size)props+=tag('sz',a.size*2);if(a.color)props+=tag('color',COLORS[a.color].slice(1).toUpperCase());}
+   else fail('Unsupported formatting '+m.type+'.');
+  }
+  if(/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(n.text))fail('Unsupported control character.');
+  const run='<w:r>'+(props?'<w:rPr>'+props+'</w:rPr>':'')+'<w:t xml:space="preserve">'+esc(n.text)+'</w:t></w:r>';
+  if(!link)return run;const id='rLink'+nextLink++;rels.push({id,target:link});return '<w:hyperlink r:id="'+id+'">'+run+'</w:hyperlink>';
+ }
+ function paragraph(n,num=null){
+  const a=n.attrs??{};let p='';
+  if(n.type==='heading')p+=tag('pStyle','Heading'+a.level);
+  if(num!==null)p+='<w:numPr>'+tag('ilvl',0)+tag('numId',num)+'</w:numPr>';
+  if(a.officeAlign)p+=tag('jc',a.officeAlign==='justify'?'both':a.officeAlign);
+  if(a.officeSpacing)p+='<w:spacing w:line="'+Math.round(a.officeSpacing*240)+'" w:lineRule="auto"/>';
+  return '<w:p>'+(p?'<w:pPr>'+p+'</w:pPr>':'')+(n.content??[]).map(inline).join('')+'</w:p>';
+ }
+ function block(n){
+  if(n.type==='paragraph'||n.type==='heading')return paragraph(n);
+  if(n.type==='bulletList'||n.type==='orderedList'){
+   const id=nextNum++,start=n.type==='orderedList'?n.attrs?.start??1:1;numbering.push({id,type:n.type,start});
+   return (n.content??[]).map(item=>{if(item.type!=='listItem'||item.content?.length!==1||item.content[0].type!=='paragraph')fail('Nested or multi-paragraph lists require native Office export.');return paragraph(item.content[0],id);}).join('');
+  }
+  if(n.type==='table'){
+   const rows=n.content??[],count=rows[0]?.content?.length;if(!count||count>12||rows.length>500)fail('Unsupported table dimensions.');
+   return '<w:tbl><w:tblPr><w:tblBorders>'+['top','left','bottom','right','insideH','insideV'].map(x=>'<w:'+x+' w:val="single" w:sz="4" w:color="auto"/>').join('')+'</w:tblBorders></w:tblPr><w:tblGrid>'+Array.from({length:count},()=>'<w:gridCol w:w="1200"/>').join('')+'</w:tblGrid>'+rows.map(row=>{
+    if(row.type!=='tableRow'||row.content?.length!==count)fail('Merged or irregular tables require native Office export.');
+    const header=row.content.every(c=>c.type==='tableHeader');if(!header&&row.content.some(c=>c.type==='tableHeader'))fail('Mixed header cells require native Office export.');
+    return '<w:tr>'+(header?'<w:trPr><w:tblHeader/></w:trPr>':'')+row.content.map(cell=>{const a=cell.attrs??{};if(!['tableCell','tableHeader'].includes(cell.type)||(a.colspan??1)!==1||(a.rowspan??1)!==1||a.colwidth?.some(x=>x>0)||a.align)fail('Merged, custom-width or aligned cells require native Office export.');if(cell.content?.some(c=>c.type!=='paragraph'))fail('Complex table cell requires native Office export.');return '<w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/></w:tcPr>'+(cell.content??[]).map(c=>paragraph(c)).join('')+'</w:tc>';}).join('')+'</w:tr>';
+   }).join('')+'</w:tbl>';
+  }
+  fail('Unsupported block '+n.type+'. Export native Office JSON or LaTeX instead.');
+ }
+ const document=xml('<w:document xmlns:w="'+W+'" xmlns:r="'+R+'"><w:body>'+rich.content.content.map(block).join('')+pageXml(rich.layout)+'</w:body></w:document>');
+ const styles=xml('<w:styles xmlns:w="'+W+'"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'+[1,2,3].map((i)=>'<w:style w:type="paragraph" w:styleId="Heading'+i+'"><w:name w:val="heading '+i+'"/><w:basedOn w:val="Normal"/><w:pPr><w:outlineLvl w:val="'+(i-1)+'"/></w:pPr><w:rPr><w:b/><w:sz w:val="'+[40,32,28][i-1]+'"/></w:rPr></w:style>').join('')+'</w:styles>');
+ const nums=xml('<w:numbering xmlns:w="'+W+'">'+numbering.map(n=>'<w:abstractNum w:abstractNumId="'+n.id+'"><w:multiLevelType w:val="singleLevel"/><w:lvl w:ilvl="0">'+tag('start',n.start)+tag('numFmt',n.type==='bulletList'?'bullet':'decimal')+tag('lvlText',n.type==='bulletList'?'•':'%1.')+'<w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum>').join('')+numbering.map(n=>'<w:num w:numId="'+n.id+'">'+tag('abstractNumId',n.id)+'</w:num>').join('')+'</w:numbering>');
+ const rel=(id,type,target,ext=false)=>'<Relationship Id="'+esc(id)+'" Type="'+R+'/'+type+'" Target="'+esc(target)+'"'+(ext?' TargetMode="External"':'')+'/>';
+ return zipStore({
+  '[Content_Types].xml':xml('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>'),
+  '_rels/.rels':xml('<Relationships xmlns="'+PKG+'">'+rel('rId1','officeDocument','word/document.xml')+'</Relationships>'),
+  'word/document.xml':document,'word/styles.xml':styles,'word/numbering.xml':nums,
+  'word/_rels/document.xml.rels':xml('<Relationships xmlns="'+PKG+'">'+rel('rStyles','styles','styles.xml')+rel('rNumbering','numbering','numbering.xml')+rels.map(l=>rel(l.id,'hyperlink',l.target,true)).join('')+'</Relationships>')
+ });
+}
+function parseXml(source,root,ns=W){
+ if(!source||/<!DOCTYPE|<!ENTITY/i.test(source))fail('Unsafe XML.');
+ const doc=new DOMParser().parseFromString(source,'application/xml');
+ if(doc.getElementsByTagName('parsererror').length||doc.documentElement.localName!==root||doc.documentElement.namespaceURI!==ns)fail('Invalid '+root+' XML.');
+ return doc.documentElement;
+}
+const children=n=>Array.from(n?.children??[]);
+const attr=(n,k)=>n?.getAttributeNS(W,k);
+const val=n=>attr(n,'val');
+function check(n,allowed){for(const c of children(n))if(c.namespaceURI!==W||!allowed.includes(c.localName))fail('Unsupported Word element '+c.localName+'.');}
+function one(n,k){const list=children(n).filter(x=>x.namespaceURI===W&&x.localName===k);if(list.length>1)fail('Repeated '+k+'.');return list[0];}
+const on=n=>!['0','false','off'].includes(val(n));
+export async function importWord(input){
+ const zip=await readWordPackage(input);
+ if(zip.names.some(n=>/^word\/(?:media\/|embeddings\/|activeX\/|vba|header|footer|footnotes|endnotes|comments|charts\/)/i.test(n)))fail('Images, headers, footers, notes, embedded objects and macro content are not supported.');
+ const document=parseXml(await zip.get('word/document.xml'),'document'),body=one(document,'body');if(!body)fail('Missing Word document body.');
+ const relationships=new Map();const relText=await zip.get('word/_rels/document.xml.rels',false);
+ if(relText){const root=parseXml(relText,'Relationships',PKG);for(const r of children(root)){if(r.namespaceURI!==PKG||r.localName!=='Relationship')fail('Invalid relationship.');const type=r.getAttribute('Type'),id=r.getAttribute('Id'),target=r.getAttribute('Target');if(relationships.has(id))fail('Duplicate relationship.');if(type===R+'/hyperlink'){if(r.getAttribute('TargetMode')!=='External'||!safeLink(target))fail('Unsafe hyperlink.');relationships.set(id,target);}else if(r.getAttribute('TargetMode')==='External')fail('External Word content is not supported.');}}
+ const numbers=new Map();const numText=await zip.get('word/numbering.xml',false);
+ if(numText){const root=parseXml(numText,'numbering'),abstract=new Map();for(const a of children(root).filter(x=>x.localName==='abstractNum')){const l=children(a).filter(x=>x.localName==='lvl');if(l.length!==1||attr(l[0],'ilvl')!=='0')continue;const fmt=val(one(l[0],'numFmt')),start=Number(val(one(l[0],'start'))??1);if(['bullet','decimal'].includes(fmt)&&Number.isInteger(start)&&start>=1&&start<=100000)abstract.set(attr(a,'abstractNumId'),{type:fmt==='bullet'?'bulletList':'orderedList',start});}for(const n of children(root).filter(x=>x.localName==='num')){if(children(n).some(x=>x.localName==='lvlOverride'))continue;const a=abstract.get(val(one(n,'abstractNumId')));if(a)numbers.set(attr(n,'numId'),a);}}
+ function run(n,href){
+  check(n,['rPr','t','br','tab']);const r=one(n,'rPr'),marks=[],typ={};if(r){check(r,['b','i','strike','u','rFonts','sz','color']);for(const x of children(r)){
+   if(['b','i','strike'].includes(x.localName)){if(on(x))marks.push({type:{b:'bold',i:'italic',strike:'strike'}[x.localName]});}
+   else if(x.localName==='u'){if(val(x)==='single')marks.push({type:'underline'});else if(val(x)!=='none')fail('Unsupported underline.');}
+   else if(x.localName==='rFonts'){const name=attr(x,'ascii')??attr(x,'hAnsi');const font=Object.keys(FONT).find(k=>FONT[k].toLowerCase()===name?.toLowerCase());if(!font||['hAnsi','eastAsia','cs'].some(k=>attr(x,k)&&attr(x,k).toLowerCase()!==name.toLowerCase()))fail('Unsupported font family.');typ.font=font;}
+   else if(x.localName==='sz'){const size=Number(val(x))/2;if(!SIZES.includes(size))fail('Unsupported font size.');typ.size=size;}
+   else if(x.localName==='color'){const color=Object.keys(COLORS).find(k=>COLORS[k].slice(1).toLowerCase()===val(x)?.toLowerCase());if(!color&&val(x)!=='auto')fail('Unsupported text color.');if(color)typ.color=color;}
+  }}
+  if(Object.keys(typ).length)marks.push({type:'typography',attrs:typ});if(href)marks.push({type:'link',attrs:{href,target:'_blank',rel:'noopener noreferrer'}});
+  const result=[];for(const x of children(n)){if(x.localName==='rPr')continue;if(x.localName==='br'){if(attr(x,'type')&&attr(x,'type')!=='textWrapping')fail('Page and column breaks are not supported.');if(marks.length)fail('Formatted line break is not supported.');result.push({type:'hardBreak'});continue;}const t=x.localName==='tab'?'\t':x.textContent;if(t)result.push({type:'text',text:t,...(marks.length?{marks}:{})});}return result;
+ }
+ function paragraph(n){
+  check(n,['pPr','r','hyperlink']);const pr=one(n,'pPr'),attrs={};let type='paragraph',num=null;
+  if(pr){check(pr,['pStyle','jc','spacing','numPr']);const style=val(one(pr,'pStyle'));if(style&&style!=='Normal'){if(!/^Heading[1-3]$/.test(style))fail('Unsupported paragraph style '+style+'.');type='heading';attrs.level=Number(style.slice(-1));}
+   const align=val(one(pr,'jc'));if(align){attrs.officeAlign=align==='both'?'justify':align;if(!ALIGN.includes(attrs.officeAlign))fail('Unsupported alignment.');}
+   const spacing=one(pr,'spacing');if(spacing){if(attr(spacing,'lineRule')!=='auto'||attr(spacing,'before')||attr(spacing,'after'))fail('Unsupported paragraph spacing.');attrs.officeSpacing=Number(attr(spacing,'line'))/240;if(!SPACING.includes(attrs.officeSpacing))fail('Unsupported line spacing.');}
+   const np=one(pr,'numPr');if(np){check(np,['ilvl','numId']);if(type!=='paragraph'||val(one(np,'ilvl'))!=='0')fail('Nested or styled list not supported.');num=val(one(np,'numId'));if(!numbers.has(num))fail('Unsupported list numbering.');}
+  }
+  const content=[];for(const x of children(n)){if(x.localName==='r')content.push(...run(x));else if(x.localName==='hyperlink'){check(x,['r']);const href=relationships.get(x.getAttributeNS(R,'id'));if(!href)fail('Unsupported hyperlink target.');for(const r of children(x))content.push(...run(r,href));}}
+  return {node:{type,...(Object.keys(attrs).length?{attrs}:{}),...(content.length?{content}:{})},num};
+ }
+ function table(n){
+  check(n,['tblPr','tblGrid','tr']);const rows=children(n).filter(x=>x.localName==='tr');if(!rows.length||rows.length>500)fail('Invalid table.');
+  const tablePr=one(n,'tblPr');if(tablePr){check(tablePr,['tblBorders','tblW','tblLayout','tblLook']);}
+  let cols=0;const content=rows.map(row=>{check(row,['trPr','tc']);const rp=one(row,'trPr');if(rp)check(rp,['tblHeader']);const header=!!one(rp,'tblHeader')&&on(one(rp,'tblHeader'));const cells=children(row).filter(x=>x.localName==='tc');if(!cols)cols=cells.length;if(cols!==cells.length||cols>12||!cols)fail('Merged or irregular table.');return {type:'tableRow',content:cells.map(cell=>{check(cell,['tcPr','p']);const p=one(cell,'tcPr');if(p){check(p,['tcW']);const width=one(p,'tcW');if(width&&attr(width,'type')!=='auto'&&attr(width,'w')!=='0')fail('Custom table cell widths not supported.');}const ps=children(cell).filter(x=>x.localName==='p').map(x=>{const p=paragraph(x);if(p.num!==null||p.node.type!=='paragraph')fail('Complex table cell.');return p.node;});return {type:header?'tableHeader':'tableCell',content:ps.length?ps:[{type:'paragraph'}]};})};});return {type:'table',content};
+ }
+ let layout=DEFAULT_LAYOUT;const result=[];let list=null,listId=null,section=false;
+ for(const n of children(body)){
+  if(n.namespaceURI!==W||section)fail('Unsupported content after section settings.');
+  if(n.localName==='sectPr'){section=true;check(n,['pgSz','pgMar','cols','docGrid']);const sz=one(n,'pgSz'),m=one(n,'pgMar');if(!sz||!m)fail('Unsupported section settings.');let w=Number(attr(sz,'w')),h=Number(attr(sz,'h'));const orientation=w>h?'landscape':'portrait';if(w>h)[w,h]=[h,w];const paper=Object.keys({A4:1,Letter:1}).find(p=>{const [a,b]=dims({paper:p});return Math.abs(w-a)<=10&&Math.abs(h-b)<=10;});const margin=Number(attr(m,'top'));if(!paper||['left','right','bottom'].some(k=>Number(attr(m,k))!==margin)||Number(attr(m,'gutter')??0)!==0)fail('Unsupported page dimensions or asymmetric margins.');const mm=[12,20,25,30].find(k=>Math.abs(twips(k)-margin)<=25);if(!mm)fail('Unsupported page margins.');const col=one(n,'cols');if(col&&Number(attr(col,'num')??1)!==1)fail('Multi-column sections not supported.');layout={paper,orientation,margin:mm};continue;}
+  if(n.localName==='tbl'){list=null;listId=null;result.push(table(n));continue;}
+  if(n.localName!=='p')fail('Unsupported document block '+n.localName+'.');const p=paragraph(n);
+  if(p.num!==null){const spec=numbers.get(p.num);if(listId!==p.num){list={type:spec.type,...(spec.type==='orderedList'?{attrs:{start:spec.start}}:{}),content:[]};result.push(list);listId=p.num;}list.content.push({type:'listItem',content:[p.node]});}
+  else{list=null;listId=null;result.push(p.node);}
+ }
+ return validateRich({version:1,originalMarkdown:'',content:{type:'doc',content:result.length?result:[{type:'paragraph'}]},layout});
+}
