@@ -182,16 +182,21 @@ export function pageLayoutExtension(settings,onReport){
     function measure(){
      raf=0;if(destroyed||view.composing||timer)return;
      const {layout,page}=settings(),base=layout??DEFAULT_LAYOUT;let p=base,sectionPage=page;const width=view.dom.clientWidth;if(!width)return;
+     // Temporarily hiding or rebuilding noneditable page widgets can invalidate
+     // the DOM range, especially in WebKit. Preserve only an already-focused
+     // editor's current noncollapsed selection; never steal external focus.
+     const retained=view.hasFocus()&&!view.state.selection.empty?view.state.selection:null;
+     function restoreSelection(){if(retained&&view.hasFocus()&&retained.eq(view.state.selection))view.focus();}
      const scopes=[{layout:base,page}],scoped=[];let scope=0;view.state.doc.forEach((node,pos)=>{if(node.type.name==='officeSectionBreak'){const a=validateSection(node.attrs);scopes.push(a);scope++;}else scoped.push({node,pos,scope});});const mixed=scopes.length>1,maxWidth=Math.max(...scopes.map(x=>pageWidth(x.layout)));
      const mobile=width<maxWidth*96/25.4-12,paged=page.mode==='pages'&&!mobile;
      view.dom.classList.toggle('office-sections',mixed&&paged);
      const scopeDecorations=mixed?scoped.map(({node,pos,scope})=>{const p=scopes[scope].layout,content=pageWidth(p)-2*p.margin,a=node.attrs??{},indent=Number(a.officeIndent??0),right=Number(a.officeRightIndent??0);return Decoration.node(pos,pos+node.nodeSize,{'data-office-section':'s'+scope,style:'--office-section-width:'+pageWidth(p)+'mm;--office-section-margin:'+p.margin+'mm;--office-section-content:'+content+'mm;--office-section-left:'+indent+'pt;--office-section-right:'+right+'pt;'});}):[];
      const scopedKey=mixed?JSON.stringify(scoped.map(x=>[x.pos,x.node.nodeSize,x.scope,x.node.attrs?.officeIndent??0,x.node.attrs?.officeRightIndent??0]))+JSON.stringify(scopes):'';
-     if(scopeSignature!==scopedKey){scopeSignature=scopedKey;signature='';view.dispatch(view.state.tr.setMeta(key,DecorationSet.create(view.state.doc,scopeDecorations)).setMeta('addToHistory',false));schedule();return;}
+     if(scopeSignature!==scopedKey){scopeSignature=scopedKey;signature='';view.dispatch(view.state.tr.setMeta(key,DecorationSet.create(view.state.doc,scopeDecorations)).setMeta('addToHistory',false));restoreSelection();schedule();return;}
      view.dom.classList.toggle('office-paged',paged);
      if(!paged){
       if(signature!=='continuous'){signature='continuous';view.dispatch(view.state.tr.setMeta(key,DecorationSet.create(view.state.doc,scopeDecorations)).setMeta('addToHistory',false));}
-      onReport({pages:0,oversize:0,mobile,paged:false});refreshTargets();return;
+      restoreSelection();onReport({pages:0,oversize:0,mobile,paged:false});refreshTargets();return;
      }
      const mm=96/25.4;let margin=p.margin*mm,capacity=pageHeight(p)*mm-2*margin;
      const list=[];let used=0,current=1,oversize=0,splitLines=0,splitRows=0;
@@ -265,7 +270,7 @@ export function pageLayoutExtension(settings,onReport){
      if(signature!==nextSig||changed){
       signature=nextSig;view.dispatch(view.state.tr.setMeta(key,DecorationSet.create(view.state.doc,[...scopeDecorations,...list.map(x=>Decoration.widget(x.pos,x.make,{side:x.type==='last'?1:-1,key:x.id+':'+epoch,ignoreSelection:true,marks:[]}))])).setMeta('addToHistory',false));
      }
-     onReport({pages:current,oversize,splitLines,splitRows,mobile:false,paged:true});refreshTargets();
+     restoreSelection();onReport({pages:current,oversize,splitLines,splitRows,mobile:false,paged:true});refreshTargets();
     }
     ro?.observe(view.dom);window.addEventListener('resize',schedule);view.dom.addEventListener('compositionend',settle);schedule();
     return {update(v,previous){if(previous.doc!==v.state.doc)settle();else schedule();},destroy(){destroyed=true;clearTimeout(timer);if(raf)cancelAnimationFrame(raf);ro?.disconnect();window.removeEventListener('resize',schedule);view.dom.removeEventListener('compositionend',settle);}};

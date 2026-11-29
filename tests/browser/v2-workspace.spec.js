@@ -76,7 +76,9 @@ test('professional workspace view controls, academic tools and contextual format
  await zoom.selectOption('1');
  const margin=page.getByLabel('Adjust page margins on ruler');await expect(margin).toBeVisible();await margin.focus();await page.keyboard.press('ArrowRight');await expect(page.locator('.office-ruler-value')).toHaveText('25 mm margins');await expect(page.getByRole('status')).toHaveText('Saved locally');
  await editor.locator('p').first().click({position:{x:4,y:8}});
- await editor.press('Control+Home');await editor.press('Shift+End');
+ await page.keyboard.press('Control+Home');
+ // Use character-wise native selection, not platform-specific visual line-end behavior.
+ for(const char of 'Research results and mathematical reasoning')await page.keyboard.press('Shift+ArrowRight');
  await expect.poll(()=>page.evaluate(()=>window.getSelection()?.toString().trim()),{message:'Keyboard selection must contain the actual research text after zoom and margin changes'}).toBe('Research results and mathematical reasoning');
  await expect(page.getByRole('group',{name:'Contextual editing'})).toBeVisible();
  await page.getByRole('button',{name:'Context: Bold',exact:true}).click();await expect(editor.locator('strong')).toHaveText('Research results and mathematical reasoning');
@@ -92,9 +94,12 @@ test('professional academic workspace, focus, find and responsive visual evidenc
  const academic=page.getByRole('complementary',{name:'Academic workspace'});await expect(academic).toBeVisible();await expect(academic).toContainText('0 equations');
  await page.screenshot({path:testInfo.outputPath('v2-academic-desktop.png'),fullPage:true});
  await page.setViewportSize({width:820,height:1180});
+ await expect.poll(()=>page.evaluate(()=>document.querySelector('.office-academic-inspector').getBoundingClientRect().top<document.querySelector('.visual-page-frame').getBoundingClientRect().top)).toBe(true);
  await page.screenshot({path:testInfo.outputPath('v2-academic-tablet.png'),fullPage:true});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(820);
  await page.setViewportSize({width:390,height:844});
+ await expect(page.locator('.office-page-status')).toContainText('Continuous view on small screens');
+ await expect.poll(()=>page.evaluate(()=>document.querySelector('.office-academic-inspector').getBoundingClientRect().top<document.querySelector('.visual-page-frame').getBoundingClientRect().top)).toBe(true);
  await page.screenshot({path:testInfo.outputPath('v2-academic-mobile.png'),fullPage:true});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
  await page.setViewportSize({width:1440,height:900});
@@ -108,7 +113,7 @@ test('professional academic workspace, focus, find and responsive visual evidenc
  await editor.click();await page.setViewportSize({width:820,height:1180});
  await page.screenshot({path:testInfo.outputPath('v2-professional-tablet.png'),fullPage:true});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(820);
- await page.setViewportSize({width:390,height:844});await page.screenshot({path:testInfo.outputPath('v2-professional-mobile.png'),fullPage:true});
+ await page.setViewportSize({width:390,height:844});await expect(page.locator('.office-page-status')).toContainText('Continuous view on small screens');await page.screenshot({path:testInfo.outputPath('v2-professional-mobile.png'),fullPage:true});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
  await page.setViewportSize({width:1440,height:900});await page.reload();
  await expect(editor).toContainText('Research results');await expect(page.locator('.office-ruler-value')).toHaveText('20 mm margins');await expect(page.getByLabel('Document zoom')).toHaveValue('1');

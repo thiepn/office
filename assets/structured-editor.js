@@ -229,7 +229,18 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
   for(const name of ['Undo','Redo','Bullets','Numbered list'])drawIcon(cmd(name),name);
   drawIcon(printShortcut,'Print');drawIcon(outlineShortcut,'Document outline');
   primary.replaceChildren(...[outlineShortcut,cmd('Undo'),cmd('Redo'),printShortcut,styleSelect,input('Font family'),input('Font size'),cmd('Bold'),cmd('Italic'),cmd('Underline'),cmd('Strike'),input('Text color'),input('Alignment'),cmd('Bullets'),cmd('Numbered list')].filter(Boolean));
-  const selectAll=button('Select all',()=>{if(editor&&active&&!composing)editor.chain().focus().selectAll().run();});selectAll.addEventListener('mousedown',e=>e.preventDefault());edit.append(selectAll);
+  const selectAll=button('Select all',()=>{
+   if(!editor||!active||composing)return;
+   // Close the menu before focusing the contenteditable. For a single textblock
+   // keep both selection endpoints inside editable text, not page widgets.
+   for(const d of menuBar.querySelectorAll('details[open]'))d.open=false;
+   const view=editor.view,document=view.state.doc;
+   view.focus();
+   if(document.childCount===1&&document.firstChild.isTextblock){
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(document,1,1+document.firstChild.content.size)).scrollIntoView().setMeta('addToHistory',false));
+    view.focus();
+   }else editor.commands.selectAll();
+  });selectAll.addEventListener('mousedown',e=>e.preventDefault());edit.append(selectAll);
   const find=button('Find text',()=>openFind(false));edit.append(find);
   const replace=button('Replace text',()=>openFind(true));edit.append(replace);
   // Arrow keys provide a predictable keyboard path through each disclosure menu.
