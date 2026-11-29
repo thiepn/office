@@ -78,7 +78,7 @@ async function verifyZoom(page,editor,{browserName,testInfo,stem,id}){
  const baseline=await readRecord(),pageCount=await status.textContent();
  const before=await editor.locator('[data-office-layout="gap"]').count();
  expect(before).toBeGreaterThan(0);
- for(const value of ['0.75','1.25']){
+ for(const value of ['1','0.75','1.25']){
   await zoom.selectOption(value);
   await expect.poll(()=>editor.evaluate(e=>Number(getComputedStyle(e.parentElement).zoom))).toBeCloseTo(Number(value),2);
   await expect(status).toHaveText(pageCount);
@@ -92,6 +92,10 @@ async function verifyZoom(page,editor,{browserName,testInfo,stem,id}){
    await page.pdf({path:testInfo.outputPath(stem+'-zoom-'+(Number(value)*100)+'.pdf'),preferCSSPageSize:true,printBackground:true});
    await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
    await expect(page.locator('.office-print-surface')).toHaveCount(0);
+   await page.locator('.modern-menu summary').filter({hasText:/^File$/}).click();
+   const download=page.waitForEvent('download');
+   await page.getByRole('button',{name:'Download Word (.docx)',exact:true}).click();
+   await (await download).saveAs(testInfo.outputPath(stem+'-zoom-'+(Number(value)*100)+'.docx'));
   }
  }
  await zoom.selectOption('1');await expect(status).toHaveText(pageCount);
