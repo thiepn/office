@@ -56,3 +56,16 @@ test('V2 editable footnotes persist, renumber and roundtrip as native Word footn
  await menu(page,'File');const pending=page.waitForEvent('download');await page.getByRole('button',{name:'Download Word (.docx)'}).click();const dl=await pending,path=testInfo.outputPath('v2-footnotes.docx');await dl.saveAs(path);
  await page.getByRole('link',{name:'All documents'}).click();page.once('dialog',d=>d.accept());await page.getByLabel('Choose Word document').setInputFiles(path);await expect(editor.locator('[data-office-footnote]')).toHaveText('1');await expect(page.getByRole('region',{name:'Document footnotes'})).toContainText('Updated note');
 });
+
+test('V2 consecutive explicit breaks retain blank pages and all saved content',async({page})=>{
+ await page.setViewportSize({width:1440,height:960});await page.goto('/');
+ const id=await page.evaluate(async()=>{const {openOffice}=await import('/assets/store.js');const s=await openOffice();const d=await s.add('Blank pages','',{version:2,originalMarkdown:'',page:{header:'',footer:'',pageNumbers:true,mode:'pages'},content:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'Start'}]},{type:'officePageBreak'},{type:'officePageBreak'},{type:'paragraph',content:[{type:'text',text:'End'}]}]}});s.db.close();return d.id;});
+ await page.goto('/docs/?id='+id);const editor=editorFor(page);await expect(editor).toBeVisible();await expect(editor.locator('[data-office-layout=gap]')).toHaveCount(2);await expect(editor.locator('.office-page-number')).toHaveCount(3);await expect(editor.locator('p').first()).toHaveText('Start');await expect(editor.locator('p').last()).toHaveText('End');
+});
+test('V2 recovers an earlier revision as a separate copy without mutating the original',async({page})=>{
+ await page.setViewportSize({width:1440,height:960});await page.goto('/');
+ const id=await page.evaluate(async()=>{const {openOffice}=await import('/assets/store.js');const s=await openOffice();const rich={version:2,originalMarkdown:'',page:{header:'',footer:'',pageNumbers:false,mode:'pages'},content:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'Original revision'}]}]}};const d=await s.add('Recovery','',rich);await s.save(d.id,0,{rich:{...rich,content:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'Current revision'}]}]}}});s.db.close();return d.id;});
+ await page.goto('/docs/?id='+id);await expect(editorFor(page).locator('p').first()).toHaveText('Current revision');await page.locator('.document-info-panel summary').click();page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Recover revision 0 as copy'}).click();await expect(page.getByRole('link',{name:'Open recovered document'})).toBeVisible();
+ const rows=await page.evaluate(async()=>{const {openOffice}=await import('/assets/store.js');const s=await openOffice();const rows=await s.list();s.db.close();return rows;});
+ expect(rows).toHaveLength(2);const original=rows.find(x=>x.id===id),copy=rows.find(x=>x.id!==id);expect(original.revision).toBe(1);expect(original.history).toHaveLength(1);expect(original.rich.content.content[0].content[0].text).toBe('Current revision');expect(copy.rich.content.content[0].content[0].text).toBe('Original revision');
+});

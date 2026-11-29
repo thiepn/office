@@ -120,3 +120,5 @@
 
 .office-footnote-ref{font-size:.7em;vertical-align:super;line-height:0;color:#174ea6;cursor:default;white-space:nowrap}.office-footnote-list{max-width:var(--office-page-width,210mm);margin:18px auto 0;padding:22px 30px;background:#fff;border:1px solid #dadce0;border-radius:6px;font-size:13px;line-height:1.6}.office-footnote-list[hidden]{display:none}.office-footnote-list h2{font:600 14px Arial,sans-serif}.office-footnote-list>p{color:#5f6368;font-size:12px}.office-footnote-list li{margin:4px 0;overflow-wrap:anywhere}.office-footnote-list li button{margin-left:10px;min-height:26px;font-size:11px;padding:2px 7px}
 @media print{.office-footnote-ref{color:#202124}.office-footnote-list:not([hidden]){display:block!important;max-width:none;margin:20pt 0 0;padding:0;border:0;font-size:9pt;break-inside:auto}.office-footnote-list>p,.office-footnote-list button{display:none!important}.office-footnote-list h2{font-size:11pt}.office-footnote-list li{break-inside:avoid}}
+
+.document-info-panel li{padding:5px 0}.document-info-panel li button{margin-left:10px;min-height:28px;font-size:11px}.document-info-panel li a{display:block;margin-top:4px;color:#174ea6}

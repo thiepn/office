@@ -20,7 +20,7 @@ export const OfficeFootnote=Node.create({
  addAttributes(){return {id:{default:''},text:{default:''}};},
  // Deliberately do not reconstruct an identity from arbitrary pasted HTML.
  renderHTML({node}){return ['span',{'data-office-footnote':node.attrs.id,'aria-label':'Footnote: '+node.attrs.text, title:node.attrs.text},'⁎'];},
- addNodeView(){return ({node,editor})=>{const dom=editor.view.dom.ownerDocument.createElement('span');dom.contentEditable='false';dom.className='office-footnote-ref';function render(n){dom.dataset.officeFootnote=n.attrs.id;dom.title=n.attrs.text;dom.setAttribute('aria-label','Footnote: '+n.attrs.text);dom.textContent='⁎';}render(node);return {dom,update(n){if(n.type.name!=='officeFootnote')return false;render(n);return true;},ignoreMutation(){return true;}};};}
+ addNodeView(){return ({node,view})=>{const dom=view.dom.ownerDocument.createElement('span');dom.contentEditable='false';dom.className='office-footnote-ref';function render(n){dom.dataset.officeFootnote=n.attrs.id;dom.title=n.attrs.text;dom.setAttribute('aria-label','Footnote: '+n.attrs.text);dom.textContent='⁎';}render(node);return {dom,update(n){if(n.type.name!=='officeFootnote')return false;render(n);return true;},ignoreMutation(){return true;}};};}
 });
 export const Highlight=Mark.create({
  name:'highlight',addAttributes(){return {color:{default:HIGHLIGHTS[0]}};},
@@ -110,13 +110,13 @@ export function pageLayoutExtension(settings,onReport){
       onReport({pages:0,oversize:0,mobile,paged:false});refreshTargets();return;
      }
      const mm=96/25.4,margin=p.margin*mm,capacity=pageHeight(p)*mm-2*margin;
-     const list=[];let used=0,current=1,oversize=0,force=false,prevHeading=false;
+     const list=[];let used=0,current=1,oversize=0;
      // Heights are independent of previously inserted widgets. Children use non-collapsing margins.
      const blocks=[];view.state.doc.forEach((node,pos)=>{const el=view.nodeDOM(pos);if(el?.nodeType===1){const box=el.getBoundingClientRect(),cs=getComputedStyle(el);blocks.push({node,pos,h:Math.max(0,box.height+parseFloat(cs.marginBottom||0)+parseFloat(cs.marginTop||0))});}});
      function label(text,cls){const el=doc.createElement('div');el.className=cls;el.textContent=text;return el;}
      function widget(pos,type,height,num){
       const h=Math.max(0,Math.round(height*10)/10),id=[pos,type,h,num,page.header,page.footer,page.pageNumbers].join('|');
-      list.push({pos,id,make:()=>{
+      list.push({pos,id,type,make:()=>{
        const el=doc.createElement('div');el.dataset.officeLayout=type;el.contentEditable='false';el.setAttribute('aria-hidden','true');el.className='office-layout-widget office-layout-'+type;el.style.height=h+'px';
        if(type==='first'){el.append(label(page.header,'office-page-header'));}
        if(type==='gap'||type==='last'){
@@ -127,17 +127,17 @@ export function pageLayoutExtension(settings,onReport){
      }
      widget(0,'first',margin,1);
      for(let i=0;i<blocks.length;i++){
-      const b=blocks[i];if(b.node.type.name==='officePageBreak'){force=true;continue;}
+      const b=blocks[i];if(b.node.type.name==='officePageBreak'){if(current<PAGE_LIMIT){widget(b.pos+b.node.nodeSize,'gap',Math.max(0,capacity-used)+2*margin+22,current);current++;used=0;}continue;}
       const next=blocks[i+1],keep=b.node.type.name==='heading'&&next&&next.node.type.name!=='officePageBreak'?Math.min(next.h,capacity):0;
       if(b.h>capacity)oversize++;
-      if(current<PAGE_LIMIT&&(force||(used>0&&used+b.h+keep>capacity))){
+      if(current<PAGE_LIMIT&&(used>0&&used+b.h+keep>capacity)){
        widget(b.pos,'gap',Math.max(0,capacity-used)+2*margin+22,current);current++;used=0;
       }
-      used+=b.h;force=false;prevHeading=b.node.type.name==='heading';
+      used+=b.h;
      }
      widget(view.state.doc.content.size,'last',Math.max(0,capacity-used)+margin,current);
      const nextSig=JSON.stringify(list.map(x=>x.id));
-     if(signature!==nextSig){signature=nextSig;view.dispatch(view.state.tr.setMeta(key,DecorationSet.create(view.state.doc,list.map(x=>Decoration.widget(x.pos,x.make,{side:-1,key:x.id,ignoreSelection:true})))).setMeta('addToHistory',false));}
+     if(signature!==nextSig){signature=nextSig;view.dispatch(view.state.tr.setMeta(key,DecorationSet.create(view.state.doc,list.map(x=>Decoration.widget(x.pos,x.make,{side:x.type==='last'?1:-1,key:x.id,ignoreSelection:true})))).setMeta('addToHistory',false));}
      onReport({pages:current,oversize,mobile:false,paged:true});refreshTargets();
     }
     ro?.observe(view.dom);window.addEventListener('resize',schedule);view.dom.addEventListener('compositionend',schedule);schedule();
