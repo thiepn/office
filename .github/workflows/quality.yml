@@ -27,6 +27,14 @@ jobs:
           node tests/compile-publication.mjs /tmp/office-publication
           find test-results -name v2-print.pdf -type f -print -exec pdftotext {} /tmp/v2-print.txt \; | grep v2-print.pdf
           grep -F 'OFFICE V2 PRINT EVIDENCE' /tmp/v2-print.txt
+          paged=$(find test-results -name v2-paged.pdf -type f -print -quit)
+          test -n "$paged"
+          pdfinfo "$paged" | grep -E '^Pages: +2$'
+          pdftotext "$paged" /tmp/v2-paged.txt
+          grep -F 'FIRST PAGE V2' /tmp/v2-paged.txt
+          grep -F 'SECOND PAGE V2' /tmp/v2-paged.txt
+          grep -F 'V2 HEADER' /tmp/v2-paged.txt
+          grep -F 'V2 FOOTER' /tmp/v2-paged.txt
       - uses: actions/upload-artifact@v4
         with:
           name: office-publication-evidence

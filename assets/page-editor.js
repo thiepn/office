@@ -46,7 +46,7 @@ export function clipboardHTML(html,document,safeLink){
     const rgb=/^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/.exec(color);
     const hex=rgb&&rgb.slice(1).every(x=>Number(x)<=255)?'#'+rgb.slice(1).map(x=>Number(x).toString(16).padStart(2,'0')).join(''):null;
     if(font||validPointSize(pt)||hex){const span=document.createElement('span');span.setAttribute('data-office-typography','');if(font)span.setAttribute('data-office-font',font);if(validPointSize(pt))span.setAttribute('data-office-size',String(pt));if(hex)span.setAttribute('data-office-color',hex);target.append(span);target=span;}
-    for(const [condition,t] of [[weight==='bold'||Number(weight)>=600,'strong'],[st.fontStyle==='italic','em'],[st.textDecorationLine.includes('underline'),'u'],[st.textDecorationLine.includes('line-through'),'s'],[st.verticalAlign==='sub','sub'],[st.verticalAlign==='super','sup']])if(condition){const el=document.createElement(t);target.append(el);target=el;}
+    for(const [condition,t] of [[weight==='bold'||Number(weight)>=600,'strong'],[st.fontStyle==='italic','em'],[(st.textDecorationLine||'').includes('underline'),'u'],[(st.textDecorationLine||'').includes('line-through'),'s'],[st.verticalAlign==='sub','sub'],[st.verticalAlign==='super','sup']])if(condition){const el=document.createElement(t);target.append(el);target=el;}
    }
   }
   for(const child of n.childNodes)copy(child,target,depth+1);
