@@ -88,15 +88,18 @@ const number=v=>Number.parseFloat(v)||0;
 const GAP=22,EPS=1.5;
 // DOM measurement is read-only. Layout decorations are hidden synchronously during
 // measurement so a previous page gap cannot inflate the next measurement.
-function boxHeight(el){const r=el.getBoundingClientRect(),c=getComputedStyle(el);return r.height+number(c.marginTop)+number(c.marginBottom);}
+// View zoom is screen-only; pagination always works in unscaled document pixels.
+function viewScale(el){const value=Number(getComputedStyle(el).getPropertyValue('--office-view-scale'));return Number.isFinite(value)&&value>0?value:1;}
+function documentRect(rect,scale){return {top:rect.top/scale,height:rect.height/scale,width:rect.width/scale};}
+function boxHeight(el){const r=documentRect(el.getBoundingClientRect(),viewScale(el)),c=getComputedStyle(el);return r.height+number(c.marginTop)+number(c.marginBottom);}
 // Discover visual line starts in ordinary text paragraphs without splitting stored
 // ProseMirror nodes. Binary search each text run's measured line transition.
 function paragraphLines(view,node,pos,el){
  if(node.type.name!=='paragraph'||!node.childCount||node.content.size>50000||Array.from({length:node.childCount},(_,i)=>node.child(i)).some(n=>!n.isText||n.marks.some(m=>!['bold','italic','strike','underline','link','highlight'].includes(m.type.name))))return null;
  const doc=el.ownerDocument,walker=doc.createTreeWalker(el,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.parentElement?.closest('[data-office-layout]')?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT});
  const range=doc.createRange(),lines=[];let tn,budget=3500;
- const top=el.getBoundingClientRect().top,cs=getComputedStyle(el),lineHeight=number(cs.lineHeight)||number(cs.fontSize)*1.5;
- function rectAt(t,i){range.setStart(t,i);range.setEnd(t,Math.min(t.length,i+1));return range.getBoundingClientRect();}
+ const scale=viewScale(el),top=el.getBoundingClientRect().top/scale,cs=getComputedStyle(el),lineHeight=number(cs.lineHeight)||number(cs.fontSize)*1.5;
+ function rectAt(t,i){range.setStart(t,i);range.setEnd(t,Math.min(t.length,i+1));return documentRect(range.getBoundingClientRect(),scale);}
  while((tn=walker.nextNode())){
   if(!tn.length)continue;let at=0;
   while(at<tn.length){
@@ -124,7 +127,7 @@ function paragraphLines(view,node,pos,el){
 function tableRows(view,node,pos,el){
  if(node.type.name!=='table'||!node.childCount)return null;
  const table=el.matches('table')?el:el.querySelector('table');if(!table)return null;
- const rows=[],tableRect=table.getBoundingClientRect();
+ const scale=viewScale(el),rows=[],tableRect=documentRect(table.getBoundingClientRect(),scale);
  let colCount=0,headerCount=0,header=true,spanUntil=0,groupStart=0,offset=0;
  node.forEach((row,off,i)=>{
   const at=pos+1+off,dom=view.nodeDOM(at);
@@ -132,10 +135,10 @@ function tableRows(view,node,pos,el){
   let cols=0,allHeader=row.childCount>0;
   row.forEach(cell=>{cols+=cell.attrs.colspan??1;spanUntil=Math.max(spanUntil,i+(cell.attrs.rowspan??1));allHeader&&=cell.type.name==='tableHeader';});
   colCount=Math.max(colCount,cols);if(header&&allHeader)headerCount++;else header=false;
-  const rect=dom.getBoundingClientRect();rows.push({at,dom,top:rect.top,height:rect.height,groupEnd:i+1>=spanUntil});
+  const rect=documentRect(dom.getBoundingClientRect(),scale);rows.push({at,dom,top:rect.top,height:rect.height,groupEnd:i+1>=spanUntil});
  });
  if(rows.length!==node.childCount||!colCount||colCount>100||rows.some(r=>r.height<=0))return null;
- const rect=el.getBoundingClientRect(),cs=getComputedStyle(el);
+ const rect=documentRect(el.getBoundingClientRect(),scale),cs=getComputedStyle(el);
  const total=boxHeight(el),cuts=[0,...rows.slice(1).map(r=>r.top-rect.top+number(cs.marginTop)),total];
  const groups=[];let from=0;
  for(let i=0;i<rows.length;i++)if(rows[i].groupEnd||i===rows.length-1){
@@ -145,7 +148,7 @@ function tableRows(view,node,pos,el){
  // A header row is repeated only when its entire span is contained in the header.
  if(headerCount===rows.length||groups.some(g=>g.first<headerCount&&g.last>=headerCount))headerCount=0;
  const headers=rows.slice(0,headerCount),headerHeight=headers.reduce((h,r)=>h+r.height,0);
- return {groups,colCount,headers,headerHeight,tableWidth:tableRect.width,colWidths:Array.from(table.querySelectorAll('colgroup col')).map(c=>c.getBoundingClientRect().width)};
+ return {groups,colCount,headers,headerHeight,tableWidth:tableRect.width,colWidths:Array.from(table.querySelectorAll('colgroup col')).map(c=>c.getBoundingClientRect().width/scale)};
 }
 function makeRepeatedHeader(doc,table){
  if(!table.headers.length)return null;
