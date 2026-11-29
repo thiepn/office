@@ -1,6 +1,6 @@
 // Bounded, local OOXML interchange. No remote service, macros or silent removal of unsupported content.
 import {validateRich,safeLink} from './rich-format.js';
-import {PAGE_DEFAULTS,HIGHLIGHTS,imageBytes,imageSource,validImage} from './page-format.js';
+import {PAGE_DEFAULTS,HIGHLIGHTS,imageBytes,imageSource,validImage,V2_FONT_NAMES,validPointSize,validColor,colorCSS,validParagraphValue} from './page-format.js';
 import {DEFAULT_LAYOUT,validateLayout,FONTS,SIZES,COLORS,SPACING,ALIGN} from './authoring-format.js';
 const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -60,7 +60,7 @@ export async function readWordPackage(input){
   return binary?out:dec.decode(out);
  }};
 }
-const FONT={serif:'Georgia',sans:'Arial',mono:'Courier New'};
+const FONT=V2_FONT_NAMES;
 const twips=mm=>Math.round(mm*1440/25.4);
 const dims=p=>p.paper==='A4'?[11906,16838]:[12240,15840];
 function pageXml(layout,refs=''){const p=validateLayout(layout??DEFAULT_LAYOUT);let [w,h]=dims(p);if(p.orientation==='landscape')[w,h]=[h,w];const m=twips(p.margin);return '<w:sectPr>'+refs+'<w:pgSz w:w="'+w+'" w:h="'+h+'"'+(p.orientation==='landscape'?' w:orient="landscape"':'')+'/><w:pgMar w:top="'+m+'" w:right="'+m+'" w:bottom="'+m+'" w:left="'+m+'" w:header="454" w:footer="454" w:gutter="0"/></w:sectPr>';}
@@ -75,7 +75,7 @@ export function exportWord(rich){
    if(m.type==='bold')props+='<w:b/>';else if(m.type==='italic')props+='<w:i/>';else if(m.type==='strike')props+='<w:strike/>';else if(m.type==='underline')props+=tag('u','single');
    else if(m.type==='subscript'||m.type==='superscript')props+=tag('vertAlign',m.type);else if(m.type==='highlight')props+='<w:shd w:val="clear" w:fill="'+m.attrs.color.slice(1).toUpperCase()+'"/>';else if(m.type==='code')fail('Inline code requires native Office export.');
    else if(m.type==='link'){if(!safeLink(m.attrs?.href))fail('Unsafe link.');link=m.attrs.href;}
-   else if(m.type==='typography'){const a=m.attrs;if(a.font){const v=FONT[a.font];props+='<w:rFonts w:ascii="'+v+'" w:hAnsi="'+v+'" w:eastAsia="'+v+'" w:cs="'+v+'"/>';}if(a.size)props+=tag('sz',a.size*2);if(a.color)props+=tag('color',COLORS[a.color].slice(1).toUpperCase());}
+   else if(m.type==='typography'){const a=m.attrs;if(a.font){const v=FONT[a.font];props+='<w:rFonts w:ascii="'+v+'" w:hAnsi="'+v+'" w:eastAsia="'+v+'" w:cs="'+v+'"/>';}if(a.size)props+=tag('sz',a.size*2);if(a.color)props+=tag('color',colorCSS(a.color).slice(1).toUpperCase());}
    else fail('Unsupported formatting '+m.type+'.');
   }
   if(/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(n.text))fail('Unsupported control character.');
@@ -87,7 +87,8 @@ export function exportWord(rich){
   if(n.type==='heading')p+=tag('pStyle','Heading'+a.level);
   if(num!==null)p+='<w:numPr>'+tag('ilvl',0)+tag('numId',num)+'</w:numPr>';
   if(a.officeAlign)p+=tag('jc',a.officeAlign==='justify'?'both':a.officeAlign);
-  if(a.officeSpacing)p+='<w:spacing w:line="'+Math.round(a.officeSpacing*240)+'" w:lineRule="auto"/>';
+  if(a.officeIndent||a.officeRightIndent||a.officeFirstLine){p+='<w:ind'+(a.officeIndent?' w:left="'+a.officeIndent*20+'"':'')+(a.officeRightIndent?' w:right="'+a.officeRightIndent*20+'"':'')+(a.officeFirstLine?(a.officeFirstLine<0?' w:hanging="'+(-a.officeFirstLine*20)+'"':' w:firstLine="'+a.officeFirstLine*20+'"'):'')+'/>';}
+  if(a.officeSpacing||a.officeBefore||a.officeAfter)p+='<w:spacing'+(a.officeSpacing?' w:line="'+Math.round(a.officeSpacing*240)+'" w:lineRule="auto"':'')+(a.officeBefore?' w:before="'+a.officeBefore*20+'"':'')+(a.officeAfter?' w:after="'+a.officeAfter*20+'"':'')+'/>';
   return '<w:p>'+(p?'<w:pPr>'+p+'</w:pPr>':'')+(n.content??[]).map(inline).join('')+'</w:p>';
  }
  function block(n){
@@ -126,7 +127,7 @@ export function exportWord(rich){
   refs+='<w:'+type+'Reference w:type="default" r:id="'+id+'"/>';
  }
  const document=xml('<w:document xmlns:w="'+W+'" xmlns:r="'+R+'" xmlns:wp="'+WP+'" xmlns:a="'+A+'" xmlns:pic="'+PIC+'"><w:body>'+rich.content.content.map(block).join('')+pageXml(rich.layout,refs)+'</w:body></w:document>');
- const styles=xml('<w:styles xmlns:w="'+W+'"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'+[1,2,3].map((i)=>'<w:style w:type="paragraph" w:styleId="Heading'+i+'"><w:name w:val="heading '+i+'"/><w:basedOn w:val="Normal"/><w:pPr><w:outlineLvl w:val="'+(i-1)+'"/></w:pPr><w:rPr><w:b/><w:sz w:val="'+[40,32,28][i-1]+'"/></w:rPr></w:style>').join('')+'</w:styles>');
+ const styles=xml('<w:styles xmlns:w="'+W+'"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'+[1,2,3,4,5,6].map((i)=>'<w:style w:type="paragraph" w:styleId="Heading'+i+'"><w:name w:val="heading '+i+'"/><w:basedOn w:val="Normal"/><w:pPr><w:outlineLvl w:val="'+(i-1)+'"/></w:pPr><w:rPr><w:b/><w:sz w:val="'+[40,32,28,24,22,22][i-1]+'"/></w:rPr></w:style>').join('')+'</w:styles>');
  const nums=xml('<w:numbering xmlns:w="'+W+'">'+numbering.map(n=>'<w:abstractNum w:abstractNumId="'+n.id+'"><w:multiLevelType w:val="singleLevel"/><w:lvl w:ilvl="0">'+tag('start',n.start)+tag('numFmt',n.type==='bulletList'?'bullet':'decimal')+tag('lvlText',n.type==='bulletList'?'•':'%1.')+'<w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum>').join('')+numbering.map(n=>'<w:num w:numId="'+n.id+'">'+tag('abstractNumId',n.id)+'</w:num>').join('')+'</w:numbering>');
  const rel=(id,type,target,ext=false)=>'<Relationship Id="'+esc(id)+'" Type="'+R+'/'+type+'" Target="'+esc(target)+'"'+(ext?' TargetMode="External"':'')+'/>';
  return zipStore({
@@ -173,17 +174,18 @@ export async function importWord(input){
    else if(x.localName==='vertAlign'){const kind=val(x);if(!['subscript','superscript','baseline'].includes(kind))fail('Unsupported vertical alignment.');if(kind!=='baseline')marks.push({type:kind});}
    else if(x.localName==='shd'||x.localName==='highlight'){const v=x.localName==='shd'?'#'+attr(x,'fill')?.toLowerCase():({yellow:'#fff2a6',green:'#b7e4c7',cyan:'#bde0fe',magenta:'#ffc8dd'}[val(x)]);if(!HIGHLIGHTS.includes(v))fail('Unsupported highlight color.');marks.push({type:'highlight',attrs:{color:v}});}
    else if(x.localName==='rFonts'){const name=attr(x,'ascii')??attr(x,'hAnsi');const font=Object.keys(FONT).find(k=>FONT[k].toLowerCase()===name?.toLowerCase());if(!font||['hAnsi','eastAsia','cs'].some(k=>attr(x,k)&&attr(x,k).toLowerCase()!==name.toLowerCase()))fail('Unsupported font family.');typ.font=font;}
-   else if(x.localName==='sz'){const size=Number(val(x))/2;if(!SIZES.includes(size))fail('Unsupported font size.');typ.size=size;}
-   else if(x.localName==='color'){const color=Object.keys(COLORS).find(k=>COLORS[k].slice(1).toLowerCase()===val(x)?.toLowerCase());if(!color&&val(x)!=='auto')fail('Unsupported text color.');if(color)typ.color=color;}
+   else if(x.localName==='sz'){const size=Number(val(x))/2;if(!validPointSize(size))fail('Unsupported font size.');typ.size=size;}
+   else if(x.localName==='color'){const color=Object.keys(COLORS).find(k=>COLORS[k].slice(1).toLowerCase()===val(x)?.toLowerCase());const hex='#'+val(x)?.toLowerCase();if(color)typ.color=color;else if(val(x)!=='auto'){if(!validColor(hex))fail('Unsupported text color.');typ.color=hex;}}
   }}
   if(Object.keys(typ).length)marks.push({type:'typography',attrs:typ});if(href)marks.push({type:'link',attrs:{href,target:'_blank',rel:'noopener noreferrer'}});
   const result=[];for(const x of children(n)){if(x.localName==='rPr')continue;if(x.localName==='br'){if(attr(x,'type')&&attr(x,'type')!=='textWrapping')fail('Page and column breaks are not supported.');if(marks.length)fail('Formatted line break is not supported.');result.push({type:'hardBreak'});continue;}const t=x.localName==='tab'?'\t':x.textContent;if(t)result.push({type:'text',text:t,...(marks.length?{marks}:{})});}return result;
  }
  function paragraph(n){
   check(n,['pPr','r','hyperlink']);const pr=one(n,'pPr'),attrs={};let type='paragraph',num=null;
-  if(pr){check(pr,['pStyle','jc','spacing','numPr']);const style=val(one(pr,'pStyle'));if(style&&style!=='Normal'){if(!/^Heading[1-3]$/.test(style))fail('Unsupported paragraph style '+style+'.');type='heading';attrs.level=Number(style.slice(-1));}
+  if(pr){check(pr,['pStyle','jc','spacing','numPr','ind']);const style=val(one(pr,'pStyle'));if(style&&style!=='Normal'){if(!/^Heading[1-6]$/.test(style))fail('Unsupported paragraph style '+style+'.');type='heading';attrs.level=Number(style.slice(-1));}
    const align=val(one(pr,'jc'));if(align){attrs.officeAlign=align==='both'?'justify':align;if(!ALIGN.includes(attrs.officeAlign))fail('Unsupported alignment.');}
-   const spacing=one(pr,'spacing');if(spacing){if(attr(spacing,'lineRule')!=='auto'||attr(spacing,'before')||attr(spacing,'after'))fail('Unsupported paragraph spacing.');attrs.officeSpacing=Number(attr(spacing,'line'))/240;if(!SPACING.includes(attrs.officeSpacing))fail('Unsupported line spacing.');}
+   const spacing=one(pr,'spacing');if(spacing){if(attr(spacing,'line')){if(attr(spacing,'lineRule')!=='auto')fail('Unsupported line spacing.');attrs.officeSpacing=Number(attr(spacing,'line'))/240;if(!SPACING.includes(attrs.officeSpacing))fail('Unsupported line spacing.');}for(const [k,v] of [['officeBefore','before'],['officeAfter','after']])if(attr(spacing,v)!==null){const value=Number(attr(spacing,v))/20;if(!validParagraphValue(k,value))fail('Unsupported paragraph spacing.');attrs[k]=value;}}
+   const ind=one(pr,'ind');if(ind){for(const [k,v,sign] of [['officeIndent','left',1],['officeRightIndent','right',1],['officeFirstLine','firstLine',1],['officeFirstLine','hanging',-1]])if(attr(ind,v)!==null){const value=sign*Number(attr(ind,v))/20;if(!validParagraphValue(k,value))fail('Unsupported paragraph indentation.');attrs[k]=value;}}
    const np=one(pr,'numPr');if(np){check(np,['ilvl','numId']);if(type!=='paragraph'||val(one(np,'ilvl'))!=='0')fail('Nested or styled list not supported.');num=val(one(np,'numId'));if(!numbers.has(num))fail('Unsupported list numbering.');}
   }
   const content=[];for(const x of children(n)){if(x.localName==='r')content.push(...run(x));else if(x.localName==='hyperlink'){check(x,['r']);const href=relationships.get(x.getAttributeNS(R,'id'));if(!href)fail('Unsupported hyperlink target.');for(const r of children(x))content.push(...run(r,href));}}

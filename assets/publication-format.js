@@ -63,8 +63,9 @@ export function exportPublication(rich,{title='Untitled',author='',template='art
   switch(n.type){
    case 'doc':return children();
    case 'text':return text(n);
-   case 'paragraph':{let s=children();if(n.attrs?.officeSpacing)warn('Publication template overrides local line spacing.');const align={left:'flushleft',right:'flushright',center:'center'}[n.attrs?.officeAlign];return (align?env(align,s):s)+'\n\n';}
-   case 'heading':return cmd(style.heading[(n.attrs?.level??1)-1],children())+'\n';
+   case 'officePageBreak':return '\\newpage\n';
+   case 'paragraph':{let s=children();if(n.attrs?.officeSpacing||n.attrs?.officeIndent||n.attrs?.officeRightIndent||n.attrs?.officeFirstLine||n.attrs?.officeBefore||n.attrs?.officeAfter)warn('Publication template overrides local line spacing.');const align={left:'flushleft',right:'flushright',center:'center'}[n.attrs?.officeAlign];return (align?env(align,s):s)+'\n\n';}
+   case 'heading':{const level=n.attrs?.level??1;if(level>3)warn('Publication template maps lower headings to an unnumbered paragraph heading.');return cmd(style.heading[level-1]??'paragraph',children())+'\n';}
    case 'hardBreak':return '\\\\{}\n';
    case 'horizontalRule':return '\\par\\noindent\\rule{\\linewidth}{0.4pt}\\par\n';
    case 'blockquote':return env('quote',children());

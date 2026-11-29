@@ -1,3 +1,4 @@
+import {FONTS,COLORS} from './authoring-format.js';
 // Guest-only document format V2; no arbitrary HTML, CSS, URLs or executable image types.
 export const PAGE_DEFAULTS=Object.freeze({header:'',footer:'',pageNumbers:false,mode:'pages'});
 export const PAGE_LIMIT=1000;
@@ -28,3 +29,12 @@ export function validateV2Mark(m){
 }
 export function pageHeight(p){return p.paper==='Letter'?(p.orientation==='landscape'?215.9:279.4):(p.orientation==='landscape'?210:297);}
 export function toGuestV2(rich){return rich.version===2?rich:{...rich,version:2,page:{...PAGE_DEFAULTS}};}
+
+export const V2_FONTS=Object.freeze({...FONTS,times:'"Times New Roman", serif',calibri:'Calibri, Arial, sans-serif',cambria:'Cambria, Georgia, serif',verdana:'Verdana, sans-serif',trebuchet:'"Trebuchet MS", sans-serif'});
+export const V2_FONT_NAMES=Object.freeze({serif:'Georgia',sans:'Arial',mono:'Courier New',times:'Times New Roman',calibri:'Calibri',cambria:'Cambria',verdana:'Verdana',trebuchet:'Trebuchet MS'});
+export const validPointSize=v=>Number.isFinite(v)&&v>=6&&v<=96&&Number.isInteger(v*2);
+export const validColor=v=>typeof v==='string'&&(Object.hasOwn(COLORS,v)||/^#[0-9a-f]{6}$/.test(v));
+export const colorCSS=v=>COLORS[v]??v;
+export function validGuestTypography(a){return !!a&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).every(k=>['font','size','color'].includes(k))&&(a.font==null||Object.hasOwn(V2_FONTS,a.font))&&(a.size==null||validPointSize(a.size))&&(a.color==null||validColor(a.color));}
+export const PARAGRAPH_LIMITS=Object.freeze({officeIndent:180,officeRightIndent:180,officeFirstLine:72,officeBefore:72,officeAfter:72});
+export function validParagraphValue(k,v){return Object.hasOwn(PARAGRAPH_LIMITS,k)&&(v===null||Number.isInteger(v)&&v<=(PARAGRAPH_LIMITS[k])&&v>=(k==='officeFirstLine'?-72:0));}

@@ -1,9 +1,9 @@
 import {Editor,getSchema} from '@tiptap/core';
 import {DOMParser as PMDOMParser} from '@tiptap/pm/model';
 import {Selection,NodeSelection} from '@tiptap/pm/state';
-import {PAGE_DEFAULTS,HIGHLIGHTS,validatePageSettings,toGuestV2,validImage,pageHeight} from './page-format.js';
+import {PAGE_DEFAULTS,HIGHLIGHTS,validatePageSettings,validImage,V2_FONT_NAMES,validPointSize,validColor,validParagraphValue,colorCSS} from './page-format.js';
 import {OfficeImage,OfficePageBreak,Highlight,Subscript,Superscript,pageLayoutExtension,clipboardHTML,rasterizeImage} from './page-editor.js';
-import {Typography,ParagraphStyle} from './authoring-extensions.js';
+import {Typography,ParagraphStyle,GuestTypography,GuestParagraph} from './authoring-extensions.js';
 import {FONTS,SIZES,COLORS,ALIGN,SPACING,DEFAULT_LAYOUT,validateLayout,pageWidth} from './authoring-format.js';
 import StarterKit from '@tiptap/starter-kit';
 import {TableKit} from '@tiptap/extension-table';
@@ -17,9 +17,9 @@ import {ResearchIndex,ResearchCatalog,ResearchCitation,createResearchDialog,rese
 import {createPublicationDialog} from './publication-dialog.js';
 
 function officeExtensions(guest=false,layoutExtension=null){return [
-   StarterKit.configure({heading:{levels:[1,2,3]},trailingNode:false,link:{openOnClick:false,autolink:false,linkOnPaste:false,HTMLAttributes:{target:'_blank',rel:'noopener noreferrer'},isAllowedUri:(url,ctx)=>safeLink(url)&&ctx.defaultValidate(url)}}),
-   TableKit.configure({table:{resizable:false}}),
-  Typography,ParagraphStyle,InlineEquation,DisplayEquation,AcademicBlock,AcademicReference,AcademicIndex,ResearchCatalog,ResearchCitation,ResearchIndex,...(guest?[OfficeImage,OfficePageBreak,Highlight,Subscript,Superscript,...(layoutExtension?[layoutExtension]:[])]:[])];}
+   StarterKit.configure({heading:{levels:guest?[1,2,3,4,5,6]:[1,2,3]},trailingNode:false,link:{openOnClick:false,autolink:false,linkOnPaste:false,HTMLAttributes:{target:'_blank',rel:'noopener noreferrer'},isAllowedUri:(url,ctx)=>safeLink(url)&&ctx.defaultValidate(url)}}),
+   TableKit.configure({table:{resizable:guest}}),
+  ...(guest?[GuestTypography,ParagraphStyle,GuestParagraph]:[Typography,ParagraphStyle]),InlineEquation,DisplayEquation,AcademicBlock,AcademicReference,AcademicIndex,ResearchCatalog,ResearchCitation,ResearchIndex,...(guest?[OfficeImage,OfficePageBreak,Highlight,Subscript,Superscript,...(layoutExtension?[layoutExtension]:[])]:[])];}
 export function validateStructuredImport(rich,guest=false){
  validateRich(rich,guest);const schema=getSchema(officeExtensions(guest&&rich.version===2));const node=schema.nodeFromJSON(rich.content);node.check();
  // Reject a payload that would lose any supplied node or mark attributes.
@@ -78,7 +78,7 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
    handleDOMEvents:{compositionstart(){composing=true;onChange();return false;},compositionend(){composing=false;queueMicrotask(sync);return false;}}
   },onUpdate:sync,onSelectionUpdate:refresh,onTransaction:refresh});
   editor.state.doc.check();
-  if(rich)checkRich(rich.version===2?snapshot(editor.getJSON()):{...rich,content:editor.getJSON()});
+  if(rich)checkRich(modern?snapshot(editor.getJSON()):{...rich,content:editor.getJSON()});
  }
  function enter(){
   if(active)return;
@@ -106,7 +106,7 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
  }
  // Selection and undo history are ProseMirror transactions, not DOM commands.
  tool('Normal',e=>e.chain().focus().setParagraph().run(),{pressed:e=>e.isActive('paragraph')});
- for(let level=1;level<=3;level++)tool('Heading '+level,e=>e.chain().focus().toggleHeading({level}).run(),{pressed:e=>e.isActive('heading',{level})});
+ for(let level=1;level<=(modern?6:3);level++)tool('Heading '+level,e=>e.chain().focus().toggleHeading({level}).run(),{pressed:e=>e.isActive('heading',{level})});
  for(const [name,cmd,mark,only] of [['Bold','toggleBold','bold',false],['Italic','toggleItalic','italic',false],['Underline','toggleUnderline','underline',true],['Strike','toggleStrike','strike',true],['Inline code','toggleCode','code',false],['Bullets','toggleBulletList','bulletList',false],['Numbered list','toggleOrderedList','orderedList',false],['Quote','toggleBlockquote','blockquote',false]]){
   tool(name,e=>e.chain().focus()[cmd]().run(),{pressed:e=>e.isActive(mark),richOnly:only});
  }
@@ -136,8 +136,8 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
   container.append(wrap);if(read)styleInputs.push({select,read});return select;
  }
  function setType(key,value,e){const attrs={...e.getAttributes('typography'),[key]:value};if(Object.values(attrs).every(x=>x==null))e.chain().focus().unsetMark('typography').run();else e.chain().focus().setMark('typography',attrs).run();}
- choose(typography,'Font family',[['','Default'],['serif','Serif'],['sans','Sans serif'],['mono','Monospace']],(v,e)=>setType('font',v||null,e),e=>e.getAttributes('typography').font);
- choose(typography,'Font size',[['','Default'],...SIZES.map(n=>[n,n+' pt'])],(v,e)=>setType('size',v?Number(v):null,e),e=>e.getAttributes('typography').size);
+ choose(typography,'Font family',[['','Default'],...(modern?Object.entries(V2_FONT_NAMES):[['serif','Serif'],['sans','Sans serif'],['mono','Monospace']])],(v,e)=>setType('font',v||null,e),e=>e.getAttributes('typography').font);
+ choose(typography,'Font size',[['','Default'],...(modern?[6,7,8,9,10,11,12,13,14,15,16,18,20,22,24,26,28,30,32,36,40,48,54,60,72,84,96]:SIZES).map(n=>[n,n+' pt'])],(v,e)=>setType('size',v?Number(v):null,e),e=>e.getAttributes('typography').size);
  choose(typography,'Text color',[['','Default'],...Object.keys(COLORS).map(v=>[v,v[0].toUpperCase()+v.slice(1)])],(v,e)=>setType('color',v||null,e),e=>e.getAttributes('typography').color);
  function paragraphAttr(key,value,e){const type=e.isActive('heading')?'heading':'paragraph';e.chain().focus().updateAttributes(type,{[key]:value}).run();}
  choose(typography,'Alignment',[['','Default'],...ALIGN.map(x=>[x,x])],(v,e)=>paragraphAttr('officeAlign',v||null,e),e=>e.getAttributes(e.isActive('heading')?'heading':'paragraph').officeAlign);
@@ -162,6 +162,11 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
   file.append(structuredExport,print,publicationButton);const word=button('Download Word (.docx)',()=>{if(rich&&!blocked&&!composing)onDocxExport?.(rich);});const textFile=button('Download plain text',()=>{if(rich&&!blocked&&!composing)onTextExport?.(rich);});file.append(word,textFile);controls.classList.remove('modern-mode');controls.classList.add('modern-mode-switch');
   const outlineToggle=button('Toggle outline',()=>{outline.hidden=!outline.hidden;work.classList.toggle('outline-hidden',outline.hidden);});view.append(outlineToggle);
   const displayMode=button('Pages / Pageless',()=>{if(!editor||blocked||composing)return;page={...page,mode:page.mode==='pages'?'pageless':'pages'};applyLayout();sync();});view.append(displayMode);
+  const customColor=el('input');customColor.type='color';customColor.value='#202124';customColor.setAttribute('aria-label','Custom text color');const customColorLabel=el('label','Text color');customColorLabel.append(customColor);customColor.addEventListener('change',()=>{if(editor&&validColor(customColor.value)){setType('color',customColor.value,editor);sync();}});format.append(customColorLabel);
+  const customSize=el('input');customSize.type='number';customSize.min=6;customSize.max=96;customSize.step=.5;customSize.value=11;customSize.setAttribute('aria-label','Custom font size');const customSizeLabel=el('label','Font size (pt)');customSizeLabel.append(customSize);customSize.addEventListener('change',()=>{const v=Number(customSize.value);if(editor&&validPointSize(v)){setType('size',v,editor);sync();}});format.append(customSizeLabel);
+  const paragraphDialog=el('dialog');paragraphDialog.className='office-equation-dialog';paragraphDialog.setAttribute('aria-label','Paragraph layout');
+  const fields=[['officeIndent','Left indent (pt)',0,180],['officeRightIndent','Right indent (pt)',0,180],['officeFirstLine','First-line / hanging indent (pt)',-72,72],['officeBefore','Space before (pt)',0,72],['officeAfter','Space after (pt)',0,72]].map(([key,name,min,max])=>{const input=el('input');input.type='number';input.min=min;input.max=max;input.step=1;input.setAttribute('aria-label',name);const label=el('label',name);label.append(input);paragraphDialog.append(label);return {key,input};});
+  paragraphDialog.prepend(el('h2','Paragraph layout'));paragraphDialog.append(button('Apply paragraph layout',()=>{if(!editor||composing)return;const attrs={};for(const {key,input} of fields){const value=Number(input.value);if(!validParagraphValue(key,value)){note.textContent='Invalid paragraph measurement.';return;}attrs[key]=value;}const type=editor.isActive('heading')?'heading':'paragraph';editor.chain().focus().updateAttributes(type,attrs).run();sync();paragraphDialog.close();}),button('Cancel',()=>paragraphDialog.close()));panel.append(paragraphDialog);format.append(button('Indentation and paragraph spacing',()=>{if(!editor)return;const attrs=editor.getAttributes(editor.isActive('heading')?'heading':'paragraph');for(const {key,input} of fields)input.value=String(attrs[key]??0);paragraphDialog.showModal();}));
   const pageDialog=el('dialog');pageDialog.className='office-equation-dialog';pageDialog.setAttribute('aria-label','Headers and footers');const header=el('input'),footer=el('input'),numbers=el('input');header.maxLength=footer.maxLength=160;header.setAttribute('aria-label','Page header');footer.setAttribute('aria-label','Page footer');numbers.type='checkbox';numbers.setAttribute('aria-label','Show page numbers');const field=(label,input)=>{const wrap=el('label',label);wrap.append(input);return wrap;};const apply=button('Apply page settings',()=>{try{page=validatePageSettings({...page,header:header.value,footer:footer.value,pageNumbers:numbers.checked});applyLayout();sync();pageDialog.close();}catch(e){note.textContent=e.message;}});pageDialog.append(el('h2','Headers and footers'),field('Header',header),field('Footer',footer),field('Show page numbers',numbers),apply,button('Cancel',()=>pageDialog.close()));panel.append(pageDialog);file.append(button('Headers, footers and page numbers',()=>{header.value=page.header;footer.value=page.footer;numbers.checked=page.pageNumbers;pageDialog.showModal();}));
   function insertBlock(node){if(!editor||blocked||composing)return;try{const state=editor.state,$from=state.selection.$from,pos=$from.depth? $from.after(1):state.selection.to;const item=state.schema.nodeFromJSON(node);const tr=state.tr.insert(pos,item);if(pos+item.nodeSize===tr.doc.content.size)tr.insert(tr.doc.content.size,state.schema.nodes.paragraph.create());tr.doc.check();checkRich(snapshot(tr.doc.toJSON()));tr.setSelection(Selection.near(tr.doc.resolve(pos+item.nodeSize),1));editor.view.dispatch(tr.scrollIntoView());editor.commands.focus();}catch(e){note.textContent=e.message;}}
   insert.append(button('Page break after block',()=>insertBlock({type:'officePageBreak'})));
@@ -182,7 +187,7 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
   for(const node of [...pageSettings.children])file.append(node);
   const printShortcut=button('Print',()=>print.click());printShortcut.title='Print / Save PDF';
   const styleSelect=el('select');styleSelect.setAttribute('aria-label','Paragraph style');
-  for(const [value,name] of [['p','Normal text'],['1','Heading 1'],['2','Heading 2'],['3','Heading 3']]){const o=el('option',name);o.value=value;styleSelect.append(o);}
+  for(const [value,name] of [['p','Normal text'],...Array.from({length:6},(_,i)=>[String(i+1),'Heading '+(i+1)])]){const o=el('option',name);o.value=value;styleSelect.append(o);}
   styleSelect.addEventListener('change',()=>{if(!active||!editor||composing)return;if(styleSelect.value==='p')editor.chain().focus().setParagraph().run();else editor.chain().focus().setHeading({level:Number(styleSelect.value)}).run();sync();});
   const readStyle=()=>{if(editor&&active)styleSelect.value=editor.isActive('heading')?String(editor.getAttributes('heading').level):'p';};
   styleInputs.push({select:styleSelect,read:e=>e.isActive('heading')?e.getAttributes('heading').level:'p'});

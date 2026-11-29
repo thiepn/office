@@ -1,7 +1,7 @@
 import {Extension,Mark,Node} from '@tiptap/core';
 import {Plugin,PluginKey,NodeSelection} from '@tiptap/pm/state';
 import {Decoration,DecorationSet} from '@tiptap/pm/view';
-import {HIGHLIGHTS,validImage,pageHeight,PAGE_LIMIT,IMAGE_LIMIT} from './page-format.js';
+import {HIGHLIGHTS,validImage,pageHeight,PAGE_LIMIT,IMAGE_LIMIT,V2_FONT_NAMES,validPointSize} from './page-format.js';
 import {pageWidth,DEFAULT_LAYOUT} from './authoring-format.js';
 
 export const OfficeImage=Node.create({
@@ -27,7 +27,7 @@ export const Superscript=Mark.create({name:'superscript',excludes:'subscript',pa
 // network URLs (except validated links), scripts, style tags, active content or embedded images.
 export function clipboardHTML(html,document,safeLink){
  const inert=document.createElement('template');inert.innerHTML=html;const out=document.createElement('div');
- const allowed=new Set(['p','div','span','br','b','strong','em','i','u','s','strike','del','sub','sup','mark','h1','h2','h3','blockquote','ul','ol','li','table','thead','tbody','tr','td','th','a','code','pre','hr']);
+ const allowed=new Set(['p','div','span','br','b','strong','em','i','u','s','strike','del','sub','sup','mark','h1','h2','h3','h4','h5','h6','blockquote','ul','ol','li','table','thead','tbody','tr','td','th','a','code','pre','hr']);
  const skip=new Set(['script','style','iframe','object','embed','svg','math','img','video','audio','link','meta','input','textarea','form','template','noscript']);
  let count=0;
  function copy(n,parent,depth){
@@ -39,6 +39,15 @@ export function clipboardHTML(html,document,safeLink){
    if(tag==='td'||tag==='th')for(const k of ['colspan','rowspan']){const v=Number(n.getAttribute(k));if(Number.isInteger(v)&&v>1&&v<=12)target.setAttribute(k,String(v));}
    if(tag==='ol'){const v=Number(n.getAttribute('start'));if(Number.isInteger(v)&&v>=1&&v<=100000)target.setAttribute('start',String(v));}
    parent.append(target);
+   // Normalize common Word/Docs inline formatting to validated semantic marks.
+   if(n.style){
+    const st=n.style,weight=st.fontWeight,color=st.color,font=Object.keys(V2_FONT_NAMES).find(k=>st.fontFamily.split(',')[0].trim().replace(/^['"]|['"]$/g,'').toLowerCase()===V2_FONT_NAMES[k].toLowerCase());
+    const size=/^([\d.]+)(pt|px)$/.exec(st.fontSize),pt=size?Math.round(Number(size[1])*(size[2]==='px'?.75:1)*2)/2:null;
+    const rgb=/^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/.exec(color);
+    const hex=rgb&&rgb.slice(1).every(x=>Number(x)<=255)?'#'+rgb.slice(1).map(x=>Number(x).toString(16).padStart(2,'0')).join(''):null;
+    if(font||validPointSize(pt)||hex){const span=document.createElement('span');span.setAttribute('data-office-typography','');if(font)span.setAttribute('data-office-font',font);if(validPointSize(pt))span.setAttribute('data-office-size',String(pt));if(hex)span.setAttribute('data-office-color',hex);target.append(span);target=span;}
+    for(const [condition,t] of [[weight==='bold'||Number(weight)>=600,'strong'],[st.fontStyle==='italic','em'],[st.textDecorationLine.includes('underline'),'u'],[st.textDecorationLine.includes('line-through'),'s'],[st.verticalAlign==='sub','sub'],[st.verticalAlign==='super','sup']])if(condition){const el=document.createElement(t);target.append(el);target=el;}
+   }
   }
   for(const child of n.childNodes)copy(child,target,depth+1);
  }

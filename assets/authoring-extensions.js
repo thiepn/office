@@ -1,5 +1,6 @@
 import {Mark,Extension} from '@tiptap/core';
 import {FONTS,SIZES,COLORS,ALIGN,SPACING,validTypography} from './authoring-format.js';
+import {V2_FONTS,validPointSize,validColor,colorCSS,validGuestTypography,PARAGRAPH_LIMITS,validParagraphValue} from './page-format.js';
 // Render only trusted constant styles. Import uses schema-checked JSON, not HTML.
 export const Typography=Mark.create({
  name:'typography',
@@ -18,4 +19,22 @@ export const ParagraphStyle=Extension.create({
   officeAlign:{default:null,parseHTML:el=>ALIGN.includes(el.dataset.officeAlign)?el.dataset.officeAlign:null,renderHTML:a=>ALIGN.includes(a.officeAlign)?{'data-office-align':a.officeAlign,style:'text-align:'+a.officeAlign}:{}},
   officeSpacing:{default:null,parseHTML:el=>SPACING.includes(Number(el.dataset.officeSpacing))?Number(el.dataset.officeSpacing):null,renderHTML:a=>SPACING.includes(a.officeSpacing)?{'data-office-spacing':String(a.officeSpacing),style:'line-height:'+a.officeSpacing}:{}}
  }}];}
+});
+
+export const GuestTypography=Typography.extend({
+ parseHTML(){return [{tag:'span[data-office-typography]',getAttrs:el=>{const a={font:el.dataset.officeFont||null,size:el.dataset.officeSize?Number(el.dataset.officeSize):null,color:el.dataset.officeColor||null};return validGuestTypography(a)?a:false;}}];},
+ renderHTML({mark}){const a=mark.attrs,attrs={'data-office-typography':''},styles=[];
+  if(a.font&&Object.hasOwn(V2_FONTS,a.font)){attrs['data-office-font']=a.font;styles.push('font-family:'+V2_FONTS[a.font]);}
+  if(validPointSize(a.size)){attrs['data-office-size']=String(a.size);styles.push('font-size:'+a.size+'pt');}
+  if(validColor(a.color)){attrs['data-office-color']=a.color;styles.push('color:'+colorCSS(a.color));}
+  if(styles.length)attrs.style=styles.join(';');return ['span',attrs,0];
+ }
+});
+const cssKeys={officeIndent:'margin-left',officeRightIndent:'margin-right',officeFirstLine:'text-indent',officeBefore:'padding-top',officeAfter:'padding-bottom'};
+export const GuestParagraph=Extension.create({
+ name:'officeGuestParagraph',
+ addGlobalAttributes(){return [{types:['paragraph','heading'],attributes:Object.fromEntries(Object.keys(PARAGRAPH_LIMITS).map(k=>[k,{
+  default:null,parseHTML:el=>{const raw=el.getAttribute('data-'+k.toLowerCase()),v=raw===null?null:Number(raw);return validParagraphValue(k,v)?v:null;},
+  renderHTML:a=>a[k]!==null&&validParagraphValue(k,a[k])?{['data-'+k.toLowerCase()]:String(a[k]),style:cssKeys[k]+':'+a[k]+'pt'}:{}
+ }]))}];}
 });
