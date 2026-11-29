@@ -2,7 +2,12 @@ import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 async function create(page){
  await page.goto('/');await page.getByRole('button',{name:'New document',exact:true}).click();
- const editor=page.getByRole('textbox',{name:'Visual document'});await expect(editor).toBeVisible();return editor;
+ const editor=page.getByRole('textbox',{name:'Visual document'});await expect(editor).toBeVisible();await expect(editor).toBeEditable();
+ // Initial page widgets and the deferred editor autofocus must settle before
+ // the test begins interacting with the contenteditable or title input.
+ await expect(page.locator('.office-page-status')).toHaveText(/page|Continuous view/);
+ await expect(editor).toBeFocused();
+ return editor;
 }
 test('V2 default guest WYSIWYG writes, formats, reloads and stays light',async({page},testInfo)=>{
  await page.setViewportSize({width:1440,height:960});await page.emulateMedia({colorScheme:'dark'});await page.goto('/');
@@ -88,8 +93,16 @@ test('professional workspace view controls, academic tools and contextual format
 });
 test('professional academic workspace, focus, find and responsive visual evidence',async({page},testInfo)=>{
  await page.setViewportSize({width:1440,height:900});
- const editor=await create(page);await page.getByLabel('Document title').fill('Academic writing workspace');await editor.fill('Research results and mathematical reasoning');
+ const editor=await create(page);const sample='Research results and mathematical reasoning';
+ await page.getByLabel('Document title').fill('Academic writing workspace');
+ await editor.locator('p').first().click({position:{x:4,y:8}});
+ await expect(editor).toBeFocused();
+ await page.keyboard.insertText(sample);
+ // Check the real document and persisted record, not a title-only save.
+ await expect(editor.locator('p').first()).toHaveText(sample);
  await expect(page.getByRole('status')).toHaveText('Saved locally');
+ const id=new URL(page.url()).searchParams.get('id');
+ await expect.poll(()=>page.evaluate(async id=>{const {openOffice}=await import('/assets/store.js');const {richText}=await import('/assets/rich-format.js');const store=await openOffice();try{const record=await store.get(id);return richText(record.rich.content).trim();}finally{store.db.close();}},id)).toBe(sample);
  await editor.locator('p').first().click();await page.getByRole('button',{name:'Academic tools',exact:true}).click();
  const academic=page.getByRole('complementary',{name:'Academic workspace'});await expect(academic).toBeVisible();await expect(academic).toContainText('0 equations');
  await page.screenshot({path:testInfo.outputPath('v2-academic-desktop.png'),fullPage:true});
@@ -106,6 +119,7 @@ test('professional academic workspace, focus, find and responsive visual evidenc
  await page.getByRole('button',{name:'Focus mode',exact:true}).click();await expect(page.locator('.modern-toolbar')).toBeHidden();await expect(page.getByRole('button',{name:'Exit focus'})).toBeVisible();
  await page.keyboard.press('Escape');await expect(page.locator('.modern-toolbar')).toBeVisible();
  await page.getByRole('button',{name:'Academic tools',exact:true}).click();
+ await expect(editor.locator('p').first()).toHaveText(sample);
  await page.getByRole('button',{name:'Open find and replace'}).click();
  const find=page.getByRole('dialog',{name:'Find and replace'});await find.getByLabel('Find query').fill('Research');await expect(find).toContainText('1 match');
  await find.getByRole('button',{name:'Find next match'}).click();await expect(find).toBeHidden();
