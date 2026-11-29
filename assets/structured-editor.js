@@ -1,4 +1,8 @@
 import {Editor,getSchema} from '@tiptap/core';
+import {DOMParser as PMDOMParser} from '@tiptap/pm/model';
+import {Selection,NodeSelection} from '@tiptap/pm/state';
+import {PAGE_DEFAULTS,HIGHLIGHTS,validatePageSettings,toGuestV2,validImage,pageHeight} from './page-format.js';
+import {OfficeImage,OfficePageBreak,Highlight,Subscript,Superscript,pageLayoutExtension,clipboardHTML,rasterizeImage} from './page-editor.js';
 import {Typography,ParagraphStyle} from './authoring-extensions.js';
 import {FONTS,SIZES,COLORS,ALIGN,SPACING,DEFAULT_LAYOUT,validateLayout,pageWidth} from './authoring-format.js';
 import StarterKit from '@tiptap/starter-kit';
@@ -12,12 +16,12 @@ import {academicIndex,targetText} from './academic-format.js';
 import {ResearchIndex,ResearchCatalog,ResearchCitation,createResearchDialog,researchSources,selectedCitation} from './research-extension.js';
 import {createPublicationDialog} from './publication-dialog.js';
 
-function officeExtensions(){return [
+function officeExtensions(guest=false,layoutExtension=null){return [
    StarterKit.configure({heading:{levels:[1,2,3]},trailingNode:false,link:{openOnClick:false,autolink:false,linkOnPaste:false,HTMLAttributes:{target:'_blank',rel:'noopener noreferrer'},isAllowedUri:(url,ctx)=>safeLink(url)&&ctx.defaultValidate(url)}}),
    TableKit.configure({table:{resizable:false}}),
-  Typography,ParagraphStyle,InlineEquation,DisplayEquation,AcademicBlock,AcademicReference,AcademicIndex,ResearchCatalog,ResearchCitation,ResearchIndex];}
-export function validateStructuredImport(rich){
- validateRich(rich);const schema=getSchema(officeExtensions());const node=schema.nodeFromJSON(rich.content);node.check();
+  Typography,ParagraphStyle,InlineEquation,DisplayEquation,AcademicBlock,AcademicReference,AcademicIndex,ResearchCatalog,ResearchCitation,ResearchIndex,...(guest?[OfficeImage,OfficePageBreak,Highlight,Subscript,Superscript,...(layoutExtension?[layoutExtension]:[])]:[])];}
+export function validateStructuredImport(rich,guest=false){
+ validateRich(rich,guest);const schema=getSchema(officeExtensions(guest&&rich.version===2));const node=schema.nodeFromJSON(rich.content);node.check();
  // Reject a payload that would lose any supplied node or mark attributes.
  function preserved(input,output){if(input.type!==output.type||input.text!==output.text)return false;for(const [k,v] of Object.entries(input.attrs??{}))if(JSON.stringify(v)!==JSON.stringify(output.attrs?.[k]))return false;for(const field of ['content','marks']){const x=input[field]??[],y=output[field]??[];if(x.length!==y.length)return false;if(field==='marks'){if(x.some(v=>!y.some(w=>preserved(v,w))))return false;}else if(x.some((v,i)=>!preserved(v,y[i])))return false;}return true;}
  if(!preserved(rich.content,node.toJSON()))throw new Error('Structured file does not round-trip through the editor schema.');
@@ -37,13 +41,16 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
  const recovery=button('Export visual recovery text',()=>onRecovery(editor?richText(editor.getJSON()):''));recovery.hidden=true;
  const structuredExport=button('Export structured JSON',()=>{if(rich)onRichExport(rich);});structuredExport.hidden=true;
  const ribbon=el('div');ribbon.className='office-ribbon';const typography=el('div');typography.className='authoring-controls';const pageSettings=el('div');pageSettings.className='authoring-controls';const outline=el('nav');outline.className='document-outline';outline.setAttribute('aria-label','Document outline');const outlineTitle=el('h2','Document outline');const outlineList=el('div');outline.append(outlineTitle,outlineList);const work=el('div');work.className='visual-work';work.append(outline,frame);ribbon.append(tools,typography,pageSettings);panel.append(ribbon,work,recovery);paper.prepend(controls,note,structuredExport);paper.append(panel);
- let active=false,blocked=false,editor=null,rich=initialRich??null,composing=false,selectionControls=[],layout=initialRich?.layout??null;
- const researchDialog=createResearchDialog(doc,panel,content=>validateRich({...rich,content}),message=>{note.textContent=message;},onBibExport);
- const academicDialog=createAcademicDialog(doc,panel,content=>validateRich({...rich,content}),message=>{note.textContent=message;});
- const equationDialog=createEquationDialog(doc,panel,message=>{note.textContent=message;},content=>validateRich({...rich,content}));
+ let active=false,blocked=false,editor=null,rich=initialRich??null,composing=false,selectionControls=[],layout=initialRich?.layout??null,page={...(initialRich?.page??PAGE_DEFAULTS)};
+ const checkRich=value=>validateRich(value,modern);
+ const snapshot=content=>({...rich,...(modern?{version:2,page:{...page}}:{}),content,...(layout?{layout}:{})});
+ const pageStatus=el('p');pageStatus.className='office-page-status';pageStatus.setAttribute('aria-live','off');
+ const researchDialog=createResearchDialog(doc,panel,content=>checkRich(snapshot(content)),message=>{note.textContent=message;},onBibExport);
+ const academicDialog=createAcademicDialog(doc,panel,content=>checkRich(snapshot(content)),message=>{note.textContent=message;});
+ const equationDialog=createEquationDialog(doc,panel,message=>{note.textContent=message;},content=>checkRich(snapshot(content)));
  const equationExport=button('Export equation sources',()=>{if(rich&&onEquationExport)onEquationExport(equationSourceExport(rich.content));});tools.append(equationExport);
  const layoutStyle=el('style');layoutStyle.dataset.officePrint='';doc.head.append(layoutStyle);
- function applyLayout(){const p=layout??DEFAULT_LAYOUT;frame.style.setProperty('--office-page-width',pageWidth(p)+'mm');frame.style.setProperty('--office-margin',p.margin+'mm');layoutStyle.textContent='@page { size: '+p.paper+' '+p.orientation+'; margin: '+p.margin+'mm; }';}
+ function applyLayout(){const p=layout??DEFAULT_LAYOUT;frame.style.setProperty('--office-page-width',pageWidth(p)+'mm');frame.style.setProperty('--office-margin',p.margin+'mm');layoutStyle.textContent='@page { size: '+p.paper+' '+p.orientation+'; margin: '+p.margin+'mm; '+(modern&&page.mode==='pages'?'@top-left { content: '+JSON.stringify(page.header)+'; font-size:9pt; color:#555; } @bottom-left { content: '+JSON.stringify(page.footer)+'; font-size:9pt; color:#555; } '+(page.pageNumbers?'@bottom-right { content: counter(page); font-size:9pt; }':''):'')+' }';if(modern)editor?.view.dispatch(editor.state.tr.setMeta('officeLayoutRefresh',true).setMeta('addToHistory',false));}
  function refreshOutline(){outlineList.replaceChildren();if(!editor)return;editor.state.doc.descendants((n,pos)=>{if(n.type.name!=='heading')return;const b=button(n.textContent||'Untitled heading',()=>{editor.chain().focus().setTextSelection(pos+1).run();const dom=editor.view.nodeDOM(pos);if(dom?.nodeType===1)dom.scrollIntoView({block:'nearest'});});b.className='outline-heading';b.dataset.level=String(n.attrs.level);outlineList.append(b);});if(!outlineList.children.length)outlineList.append(el('p','Add headings to navigate your document.'));}
 
  function mode(v){active=v;body.hidden=v;label.hidden=v;body.readOnly=!!rich;panel.hidden=!v;source.setAttribute('aria-pressed',String(!v));visual.setAttribute('aria-pressed',String(v));convert.hidden=!!rich;structuredExport.hidden=!rich;typography.hidden=!rich;pageSettings.hidden=!rich;applyLayout();}
@@ -57,26 +64,26 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
   if(!active||!editor||composing)return;
   try{
    const content=editor.getJSON();editor.state.doc.check();
-   if(rich){const next={version:1,originalMarkdown:rich.originalMarkdown,content,...(layout?{layout}:{})};validateRich(next);rich=next;error(false,'Structured document · original Markdown is preserved.');onChange();}
+   if(rich){const next=snapshot(content);checkRich(next);rich=next;error(false,'Structured document · original Markdown is preserved.');onChange();}
    else{const next=jsonToSource(doc,content);error(false,'Visual mode · basic formatting is saved as Markdown.');if(body.value!==next){body.value=next;body.dispatchEvent(new Event('input',{bubbles:true}));}else onChange();}
   }catch(e){error(true,'Unsupported formatting. Unsaved visual edits are retained here. Export recovery text or correct the formatting.');onChange();}
   refresh();refreshOutline();
  }
  function setup(content){
   editor?.destroy();editor=null;
-  editor=new Editor({element:host,extensions:officeExtensions(),content,enableContentCheck:true,editorProps:{
+  editor=new Editor({element:host,extensions:officeExtensions(modern,modern?pageLayoutExtension(()=>({layout,page}),r=>{const text=r.paged?r.pages+' page'+(r.pages===1?'':'s')+(r.oversize?' · '+r.oversize+' oversized block(s); split for reliable layout':''):r.mobile&&page.mode==='pages'?'Continuous view on small screens · page settings retained':'Continuous view';if(pageStatus.textContent!==text)pageStatus.textContent=text;}):null),content,enableContentCheck:true,editorProps:{
    attributes:{class:'visual-page',role:'textbox','aria-label':'Visual document','aria-multiline':'true',spellcheck:'true'},
-   handlePaste(view,event){event.preventDefault();const text=event.clipboardData?.getData('text/plain')??'';if(text)view.dispatch(view.state.tr.insertText(text));return true;},
+   handlePaste(view,event){if(modern){const html=event.clipboardData?.getData('text/html');if(!html)return false;event.preventDefault();try{if(html.length>2000000)throw Error('Clipboard content too large.');const wrapper=doc.createElement('div');wrapper.innerHTML=clipboardHTML(html,doc,safeLink);const slice=PMDOMParser.fromSchema(view.state.schema).parseSlice(wrapper,{preserveWhitespace:true});const tr=view.state.tr.replaceSelection(slice);tr.doc.check();checkRich(snapshot(tr.doc.toJSON()));view.dispatch(tr.scrollIntoView());}catch(e){note.textContent='Rich paste rejected: '+e.message+' Use paste without formatting.';}return true;}event.preventDefault();const text=event.clipboardData?.getData('text/plain')??'';if(text)view.dispatch(view.state.tr.insertText(text));return true;},
    handleDrop(){return true;},
    handleDOMEvents:{compositionstart(){composing=true;onChange();return false;},compositionend(){composing=false;queueMicrotask(sync);return false;}}
   },onUpdate:sync,onSelectionUpdate:refresh,onTransaction:refresh});
   editor.state.doc.check();
-  if(rich)validateRich({...rich,content:editor.getJSON()});
+  if(rich)checkRich(rich.version===2?snapshot(editor.getJSON()):{...rich,content:editor.getJSON()});
  }
  function enter(){
   if(active)return;
   try{
-   const content=rich?validateRich(rich).content:sourceToJSON(doc,body.value);
+   const content=rich?checkRich(rich).content:sourceToJSON(doc,body.value);
    setup(content);
    if(!rich&&jsonToSource(doc,editor.getJSON())!==body.value)throw new Error('Round trip mismatch');
    mode(true);error(false,rich?'Structured document · original Markdown is preserved.':'Visual mode · basic formatting is saved as Markdown.');refresh();refreshOutline();editor.commands.focus('start');
@@ -146,7 +153,7 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
  tool('Toggle header row',e=>e.chain().focus().toggleHeaderRow().run(),{richOnly:true,can:e=>e.can().toggleHeaderRow()});
  tool('Toggle header column',e=>e.chain().focus().toggleHeaderColumn().run(),{richOnly:true,can:e=>e.can().toggleHeaderColumn()});
  if(modern){
-  panel.classList.add('modern-authoring');controls.classList.add('modern-mode');
+  panel.classList.add('modern-authoring');controls.classList.add('modern-mode');panel.append(pageStatus);
   const primary=el('div');primary.className='modern-toolbar';
   const menuBar=el('div');menuBar.className='modern-menu-bar';
   const categories=new Map();
@@ -154,6 +161,14 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
   const file=group('File'),edit=group('Edit'),insert=group('Insert'),format=group('Format'),table=group('Table'),refs=group('References'),view=group('View');
   file.append(structuredExport,print,publicationButton);const word=button('Download Word (.docx)',()=>{if(rich&&!blocked&&!composing)onDocxExport?.(rich);});const textFile=button('Download plain text',()=>{if(rich&&!blocked&&!composing)onTextExport?.(rich);});file.append(word,textFile);controls.classList.remove('modern-mode');controls.classList.add('modern-mode-switch');
   const outlineToggle=button('Toggle outline',()=>{outline.hidden=!outline.hidden;work.classList.toggle('outline-hidden',outline.hidden);});view.append(outlineToggle);
+  const displayMode=button('Pages / Pageless',()=>{if(!editor||blocked||composing)return;page={...page,mode:page.mode==='pages'?'pageless':'pages'};applyLayout();sync();});view.append(displayMode);
+  const pageDialog=el('dialog');pageDialog.className='office-equation-dialog';pageDialog.setAttribute('aria-label','Headers and footers');const header=el('input'),footer=el('input'),numbers=el('input');header.maxLength=footer.maxLength=160;header.setAttribute('aria-label','Page header');footer.setAttribute('aria-label','Page footer');numbers.type='checkbox';numbers.setAttribute('aria-label','Show page numbers');const field=(label,input)=>{const wrap=el('label',label);wrap.append(input);return wrap;};const apply=button('Apply page settings',()=>{try{page=validatePageSettings({...page,header:header.value,footer:footer.value,pageNumbers:numbers.checked});applyLayout();sync();pageDialog.close();}catch(e){note.textContent=e.message;}});pageDialog.append(el('h2','Headers and footers'),field('Header',header),field('Footer',footer),field('Show page numbers',numbers),apply,button('Cancel',()=>pageDialog.close()));panel.append(pageDialog);file.append(button('Headers, footers and page numbers',()=>{header.value=page.header;footer.value=page.footer;numbers.checked=page.pageNumbers;pageDialog.showModal();}));
+  function insertBlock(node){if(!editor||blocked||composing)return;try{const state=editor.state,$from=state.selection.$from,pos=$from.depth? $from.after(1):state.selection.to;const item=state.schema.nodeFromJSON(node);const tr=state.tr.insert(pos,item);if(pos+item.nodeSize===tr.doc.content.size)tr.insert(tr.doc.content.size,state.schema.nodes.paragraph.create());tr.doc.check();checkRich(snapshot(tr.doc.toJSON()));tr.setSelection(Selection.near(tr.doc.resolve(pos+item.nodeSize),1));editor.view.dispatch(tr.scrollIntoView());editor.commands.focus();}catch(e){note.textContent=e.message;}}
+  insert.append(button('Page break after block',()=>insertBlock({type:'officePageBreak'})));
+  const imageInput=el('input');imageInput.type='file';imageInput.accept='image/png,image/jpeg';imageInput.hidden=true;imageInput.setAttribute('aria-label','Choose image');panel.append(imageInput);insert.append(button('Insert image',()=>imageInput.click()));imageInput.addEventListener('change',async()=>{const image=imageInput.files?.[0];imageInput.value='';if(!image)return;try{const attrs=await rasterizeImage(image,doc);insertBlock({type:'officeImage',attrs});}catch(e){note.textContent=e.message;}});
+  insert.append(button('Edit selected image',()=>{if(!editor||blocked||composing)return;const sel=editor.state.selection;if(!(sel instanceof NodeSelection)||sel.node.type.name!=='officeImage'){note.textContent='Select an image before editing it.';return;}const alt=window.prompt('Image description',sel.node.attrs.alt);if(alt===null)return;const width=window.prompt('Image width in pixels (32–1600)',String(sel.node.attrs.width));if(width===null)return;const attrs={...sel.node.attrs,alt,width:Number(width)};try{if(!validImage(attrs))throw Error('Invalid image description or width.');const tr=editor.state.tr.setNodeMarkup(sel.from,undefined,attrs);checkRich(snapshot(tr.doc.toJSON()));editor.view.dispatch(tr);}catch(e){note.textContent=e.message;}}));
+  tool('Subscript',e=>e.chain().focus().toggleMark('subscript').run(),{richOnly:true,pressed:e=>e.isActive('subscript')});tool('Superscript',e=>e.chain().focus().toggleMark('superscript').run(),{richOnly:true,pressed:e=>e.isActive('superscript')});tool('Clear formatting',e=>e.chain().focus().unsetAllMarks().clearNodes().run(),{richOnly:true});
+  for(const color of HIGHLIGHTS){tool('Highlight '+color,e=>e.chain().focus().setMark('highlight',{color}).run(),{richOnly:true,pressed:e=>e.isActive('highlight',{color})});}tool('Remove highlight',e=>e.chain().focus().unsetMark('highlight').run(),{richOnly:true});
   const symbols={'Undo':'↶','Redo':'↷','Bold':'B','Italic':'I','Underline':'U','Strike':'S','Bullets':'• List','Numbered list':'1. List'};
   for(const b of [...tools.children]){
    const name=b.textContent;

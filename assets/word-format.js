@@ -64,14 +64,14 @@ const dims=p=>p.paper==='A4'?[11906,16838]:[12240,15840];
 function pageXml(layout){const p=validateLayout(layout??DEFAULT_LAYOUT);let [w,h]=dims(p);if(p.orientation==='landscape')[w,h]=[h,w];const m=twips(p.margin);return '<w:sectPr><w:pgSz w:w="'+w+'" w:h="'+h+'"'+(p.orientation==='landscape'?' w:orient="landscape"':'')+'/><w:pgMar w:top="'+m+'" w:right="'+m+'" w:bottom="'+m+'" w:left="'+m+'" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr>';}
 const tag=(n,v)=>'<w:'+n+' w:val="'+esc(v)+'"/>';
 export function exportWord(rich){
- validateRich(rich);const rels=[],numbering=[];let nextLink=1,nextNum=1;
+ validateRich(rich,true);if(rich.version===2&&(rich.page.header||rich.page.footer||rich.page.pageNumbers))fail('Headers, footers and page numbering require native Office export or PDF.');const rels=[],numbering=[];let nextLink=1,nextNum=1;
  function inline(n){
   if(n.type==='hardBreak')return '<w:r><w:br/></w:r>';
   if(n.type!=='text')fail('Unsupported inline '+n.type+'. Export native Office JSON or LaTeX instead.');
   let props='',link=null;
   for(const m of n.marks??[]){
    if(m.type==='bold')props+='<w:b/>';else if(m.type==='italic')props+='<w:i/>';else if(m.type==='strike')props+='<w:strike/>';else if(m.type==='underline')props+=tag('u','single');
-   else if(m.type==='code')fail('Inline code requires native Office export.');
+   else if(m.type==='subscript'||m.type==='superscript')props+=tag('vertAlign',m.type);else if(m.type==='highlight')fail('Highlight color requires native Office export.');else if(m.type==='code')fail('Inline code requires native Office export.');
    else if(m.type==='link'){if(!safeLink(m.attrs?.href))fail('Unsafe link.');link=m.attrs.href;}
    else if(m.type==='typography'){const a=m.attrs;if(a.font){const v=FONT[a.font];props+='<w:rFonts w:ascii="'+v+'" w:hAnsi="'+v+'" w:eastAsia="'+v+'" w:cs="'+v+'"/>';}if(a.size)props+=tag('sz',a.size*2);if(a.color)props+=tag('color',COLORS[a.color].slice(1).toUpperCase());}
    else fail('Unsupported formatting '+m.type+'.');

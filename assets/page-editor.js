@@ -26,7 +26,7 @@ export const Superscript=Mark.create({name:'superscript',excludes:'subscript',pa
 // Copy only known, inert formatting. Build a new detached DOM tree with no original attributes,
 // network URLs (except validated links), scripts, style tags, active content or embedded images.
 export function clipboardHTML(html,document,safeLink){
- const inert=new DOMParser().parseFromString(html,'text/html'),out=document.createElement('div');
+ const inert=document.createElement('template');inert.innerHTML=html;const out=document.createElement('div');
  const allowed=new Set(['p','div','span','br','b','strong','em','i','u','s','strike','del','sub','sup','mark','h1','h2','h3','blockquote','ul','ol','li','table','thead','tbody','tr','td','th','a','code','pre','hr']);
  const skip=new Set(['script','style','iframe','object','embed','svg','math','img','video','audio','link','meta','input','textarea','form','template','noscript']);
  let count=0;
@@ -42,7 +42,7 @@ export function clipboardHTML(html,document,safeLink){
   }
   for(const child of n.childNodes)copy(child,target,depth+1);
  }
- for(const n of inert.body.childNodes)copy(n,out,0);
+ for(const n of inert.content.childNodes)copy(n,out,0);
  return out.innerHTML;
 }
 
