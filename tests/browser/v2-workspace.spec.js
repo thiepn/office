@@ -37,3 +37,28 @@ test('V2 print renderer produces a real selectable-text PDF in Chromium',async({
  if(browserName==='chromium'){const path=testInfo.outputPath('v2-print.pdf');await page.pdf({path,preferCSSPageSize:true,printBackground:true});expect((await readFile(path)).subarray(0,5).toString()).toBe('%PDF-');}
  await page.emulateMedia({media:'print'});await expect(page.locator('.office-ribbon')).toBeHidden();await expect(editor).toContainText('OFFICE V2 PRINT EVIDENCE');
 });
+
+test('V2 professional chrome retains outline access and keyboard menu navigation',async({page},testInfo)=>{
+ await page.setViewportSize({width:1440,height:900});
+ const editor=await create(page);await editor.fill('Professional workspace');
+ await expect(page.getByRole('status')).toHaveText('Saved locally');
+ const outline=page.getByRole('navigation',{name:'Document outline'});
+ const shortcut=page.getByRole('button',{name:'Document outline',exact:true});
+ await expect(outline).toBeVisible();await expect(shortcut).toHaveAttribute('aria-pressed','true');
+ await shortcut.click();await expect(outline).toBeHidden();await expect(shortcut).toHaveAttribute('aria-pressed','false');
+ await shortcut.click();await expect(outline).toBeVisible();
+ const edit=page.locator('.modern-menu summary').filter({hasText:/^Edit$/});
+ await edit.focus();await page.keyboard.press('ArrowDown');
+ await expect(page.locator('.modern-menu:has(summary:text-is("Edit"))')).toHaveAttribute('open','');
+ await expect(page.getByRole('button',{name:'Select all',exact:true})).toBeFocused();
+ await page.keyboard.press('ArrowDown');await expect(page.getByRole('button',{name:'Find text',exact:true})).toBeFocused();
+ await page.keyboard.press('Escape');await expect(edit).toBeFocused();
+ await expect(page.locator('.modern-menu:has(summary:text-is("Edit"))')).not.toHaveAttribute('open','');
+ await expect(page.locator('.office-ribbon')).toHaveCSS('position','sticky');
+ await expect(page.getByRole('button',{name:'Undo',exact:true}).locator('svg')).toBeAttached();
+ await page.screenshot({path:testInfo.outputPath('v2-professional-editor.png'),fullPage:true});
+ await page.setViewportSize({width:390,height:844});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+ await expect(shortcut).toBeVisible();await expect(editor).toContainText('Professional workspace');
+ await page.screenshot({path:testInfo.outputPath('v2-professional-phone.png'),fullPage:true});
+});
