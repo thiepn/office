@@ -70,6 +70,32 @@ test('V2 recovers an earlier revision as a separate copy without mutating the or
  expect(rows).toHaveLength(2);const original=rows.find(x=>x.id===id),copy=rows.find(x=>x.id!==id);expect(original.revision).toBe(1);expect(original.history).toHaveLength(1);expect(original.rich.content.content[0].content[0].text).toBe('Current revision');expect(copy.rich.content.content[0].content[0].text).toBe('Original revision');
 });
 
+
+async function verifyZoom(page,editor,{browserName,testInfo,stem,id}){
+ const zoom=page.getByLabel('Document zoom');
+ const status=page.locator('.office-page-status');
+ const readRecord=()=>page.evaluate(async id=>{const {openOffice}=await import('/assets/store.js');const store=await openOffice();try{return await store.get(id);}finally{store.db.close();}},id);
+ const baseline=await readRecord(),pageCount=await status.textContent();
+ const before=await editor.locator('[data-office-layout="gap"]').count();
+ expect(before).toBeGreaterThan(0);
+ for(const value of ['0.75','1.25']){
+  await zoom.selectOption(value);
+  await expect.poll(()=>editor.evaluate(e=>Number(getComputedStyle(e.parentElement).zoom))).toBeCloseTo(Number(value),2);
+  await expect(status).toHaveText(pageCount);
+  await expect(editor.locator('[data-office-layout="gap"]')).toHaveCount(before);
+  expect(await readRecord()).toEqual(baseline);
+  if(browserName==='chromium'){
+   await page.evaluate(()=>{window.print=()=>{};});
+   await page.locator('.modern-menu summary').filter({hasText:/^File$/}).click();
+   await page.getByRole('button',{name:'Print / Save PDF',exact:true}).click();
+   await expect(page.locator('.office-print-surface')).toBeAttached();
+   await page.pdf({path:testInfo.outputPath(stem+'-zoom-'+(Number(value)*100)+'.pdf'),preferCSSPageSize:true,printBackground:true});
+   await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+   await expect(page.locator('.office-print-surface')).toHaveCount(0);
+  }
+ }
+ await zoom.selectOption('1');await expect(status).toHaveText(pageCount);
+}
 test('V2 long paragraph flows across physical pages without splitting saved content',async({page,browserName},testInfo)=>{
  await page.setViewportSize({width:1440,height:960});await page.goto('/');
  const value=Array.from({length:260},(_,i)=>'Word '+(i+1)+' continues across the measured page.').join(' ');
@@ -79,6 +105,7 @@ test('V2 long paragraph flows across physical pages without splitting saved cont
  const actual=await editor.locator(':scope > p').evaluate(p=>{const copy=p.cloneNode(true);for(const el of copy.querySelectorAll('[data-office-layout]'))el.remove();return copy.textContent;});expect(actual).toBe(value);
  await editor.locator(':scope > p').click({position:{x:20,y:10}});await page.keyboard.press('Control+Home');await expect.poll(()=>page.evaluate(()=>{const s=window.getSelection();return s?.isCollapsed&&s.anchorNode?.nodeType===3&&s.anchorOffset===0&&s.anchorNode.textContent.startsWith('Word 1');})).toBe(true);await page.keyboard.insertText('START ');await expect(page.getByRole('status')).toHaveText('Saved locally');
  const stored=await page.evaluate(async id=>{const {openOffice}=await import('/assets/store.js');const s=await openOffice();const d=await s.get(id);s.db.close();return d.rich.content;},id);expect(stored.content).toHaveLength(1);expect(stored.content[0].content.map(x=>x.text).join('')).toBe('START '+value);
+ await verifyZoom(page,editor,{browserName,testInfo,stem:'v2-line-pagination',id});
  await page.screenshot({path:testInfo.outputPath('v2-line-pagination.png'),fullPage:true});
  if(browserName==='chromium'){await page.evaluate(()=>document.body.classList.add('office-printing'));await page.pdf({path:testInfo.outputPath('v2-line-pagination.pdf'),preferCSSPageSize:true,printBackground:true});}
 });
@@ -88,6 +115,7 @@ test('V2 long table splits at row boundaries and repeats header without persisti
  await page.goto('/docs/?id='+id);const editor=editorFor(page);await expect(editor).toBeVisible();await expect.poll(()=>editor.locator('tr.office-layout-row').count()).toBeGreaterThan(0);await expect.poll(()=>editor.locator('.office-repeat-header').count()).toBeGreaterThan(0);
  expect(await editor.locator('.tableWrapper > table > tbody > tr:not(.office-layout-row)').count()).toBe(46);
  const record=await page.evaluate(async id=>{const {openOffice}=await import('/assets/store.js');const s=await openOffice();const d=await s.get(id);s.db.close();return d;},id);expect(record.revision).toBe(0);expect(record.rich.content.content[0].content).toHaveLength(46);
+ await verifyZoom(page,editor,{browserName,testInfo,stem:'v2-row-pagination',id});
  await page.screenshot({path:testInfo.outputPath('v2-row-pagination.png'),fullPage:true});
  if(browserName==='chromium'){await page.evaluate(()=>document.body.classList.add('office-printing'));await page.pdf({path:testInfo.outputPath('v2-row-pagination.pdf'),preferCSSPageSize:true,printBackground:true});}
 });
