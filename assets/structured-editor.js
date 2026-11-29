@@ -19,7 +19,7 @@ function officeExtensions(){return [
 export function validateStructuredImport(rich){
  validateRich(rich);const schema=getSchema(officeExtensions());const node=schema.nodeFromJSON(rich.content);node.check();
  // Reject a payload that would lose any supplied node or mark attributes.
- function preserved(input,output){if(input.type!==output.type||input.text!==output.text)return false;for(const [k,v] of Object.entries(input.attrs??{}))if(JSON.stringify(v)!==JSON.stringify(output.attrs?.[k]))return false;for(const field of ['content','marks']){const x=input[field]??[],y=output[field]??[];if(x.length!==y.length||x.some((v,i)=>!preserved(v,y[i])))return false;}return true;}
+ function preserved(input,output){if(input.type!==output.type||input.text!==output.text)return false;for(const [k,v] of Object.entries(input.attrs??{}))if(JSON.stringify(v)!==JSON.stringify(output.attrs?.[k]))return false;for(const field of ['content','marks']){const x=input[field]??[],y=output[field]??[];if(x.length!==y.length)return false;if(field==='marks'){if(x.some(v=>!y.some(w=>preserved(v,w))))return false;}else if(x.some((v,i)=>!preserved(v,y[i])))return false;}return true;}
  if(!preserved(rich.content,node.toJSON()))throw new Error('Structured file does not round-trip through the editor schema.');
  return rich;
 }
@@ -165,7 +165,14 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
   }
   for(const node of [...typography.children]){const label=node.querySelector('span')?.textContent;if(label==='Font family'||label==='Font size')primary.append(node);else format.append(node);}
   for(const node of [...pageSettings.children])file.append(node);
-  const printShortcut=button('Print',()=>print.click());primary.prepend(printShortcut);
+  const printShortcut=button('Print',()=>print.click());printShortcut.title='Print / Save PDF';
+  const styleSelect=el('select');styleSelect.setAttribute('aria-label','Paragraph style');
+  for(const [value,name] of [['p','Normal text'],['1','Heading 1'],['2','Heading 2'],['3','Heading 3']]){const o=el('option',name);o.value=value;styleSelect.append(o);}
+  styleSelect.addEventListener('change',()=>{if(!active||!editor||composing)return;if(styleSelect.value==='p')editor.chain().focus().setParagraph().run();else editor.chain().focus().setHeading({level:Number(styleSelect.value)}).run();sync();});
+  const readStyle=()=>{if(editor&&active)styleSelect.value=editor.isActive('heading')?String(editor.getAttributes('heading').level):'p';};
+  styleInputs.push({select:styleSelect,read:e=>e.isActive('heading')?e.getAttributes('heading').level:'p'});
+  const items=[...primary.children],cmd=n=>items.find(b=>b.getAttribute('aria-label')===n),input=n=>items.find(b=>b.querySelector('select')?.getAttribute('aria-label')===n);
+  primary.replaceChildren(...[cmd('Undo'),cmd('Redo'),printShortcut,styleSelect,input('Font family'),input('Font size'),cmd('Bold'),cmd('Italic'),cmd('Underline'),cmd('Strike'),cmd('Bullets'),cmd('Numbered list')].filter(Boolean));
   const find=button('Find text',()=>{if(!editor||!active)return;const q=window.prompt('Find text');if(!q)return;let match=null;const start=editor.state.selection.to;editor.state.doc.descendants((n,pos)=>{if(!n.isText||match)return;const i=n.text.indexOf(q,Math.max(0,start-pos));if(i>=0)match={from:pos+i,to:pos+i+q.length};});if(!match)editor.state.doc.descendants((n,pos)=>{if(!n.isText||match)return;const i=n.text.indexOf(q);if(i>=0)match={from:pos+i,to:pos+i+q.length};});if(match){editor.chain().focus().setTextSelection(match).scrollIntoView().run();}else note.textContent='No matching text found.';});edit.append(find);
   const replace=button('Replace text',()=>{if(!editor||!active||composing)return;const q=window.prompt('Find text to replace');if(!q)return;const replacement=window.prompt('Replace all matches with');if(replacement===null)return;const hits=[];editor.state.doc.descendants((n,pos)=>{if(!n.isText)return;let i=0;while((i=n.text.indexOf(q,i))>=0){hits.push({from:pos+i,to:pos+i+q.length});i+=q.length;}});if(!hits.length){note.textContent='No matching text found.';return;}if(!window.confirm('Replace '+hits.length+' matching text occurrence(s)?'))return;const tr=editor.state.tr;for(const hit of hits.reverse())tr.insertText(replacement,hit.from,hit.to);editor.view.dispatch(tr);note.textContent='Replaced '+hits.length+' occurrence(s).';});edit.append(replace);
   // Each menu contains real commands from the original editor. Close on Escape or outside pointer.
