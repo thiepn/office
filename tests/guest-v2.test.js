@@ -42,9 +42,9 @@ test('guest footnotes retain identity in native format and generate native Word 
  const zip=await readWordPackage(exportWord(r));assert.match(await zip.get('word/document.xml'),/w:footnoteReference w:id="1"/);assert.match(await zip.get('word/footnotes.xml'),/A source &amp; explanation\./);
 });
 
-test('guest sections are strictly validated and excluded from V1 and unsupported Word interchange',()=>{
+test('guest sections are strictly validated, excluded from V1 and exported as Word section properties',async()=>{
  const a={layout:{paper:'Letter',orientation:'landscape',margin:25},page:{...PAGE_DEFAULTS,header:'Section B'}};
  const r={version:2,originalMarkdown:'',page:{...PAGE_DEFAULTS},content:{type:'doc',content:[{type:'paragraph'},{type:'officeSectionBreak',attrs:a},{type:'paragraph'}]}};
  assert.equal(validateRich(r,true),r);assert.throws(()=>validateRich(r));assert.throws(()=>validateRich({...r,content:{type:'doc',content:[{type:'officeSectionBreak',attrs:{...a,layout:{...a.layout,margin:999}}}]}},true),/Invalid page layout/);
- assert.throws(()=>exportWord(r),/Unsupported block officeSectionBreak/);
+ const z=await readWordPackage(exportWord(r));const xml=await z.get('word/document.xml');assert.equal((xml.match(/<w:sectPr>/g)||[]).length,2);assert.match(xml,/<w:type w:val="nextPage"\/>/);assert.match(xml,/w:orient="landscape"/);assert.match(await z.get('word/header2.xml'),/Section B/);
 });

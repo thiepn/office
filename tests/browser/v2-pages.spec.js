@@ -102,3 +102,13 @@ test('V2 section-specific layout persists and derives named print pages without 
  await page.screenshot({path:testInfo.outputPath('v2-section-layout.png'),fullPage:true});
  if(browserName==='chromium'){await page.evaluate(()=>document.body.classList.add('office-printing'));await page.pdf({path:testInfo.outputPath('v2-section-layout.pdf'),preferCSSPageSize:true,printBackground:true});}
 });
+
+test('V2 Word interchange preserves section order, geometry and independently reset header/footer',async({page},testInfo)=>{
+ await page.goto('/');
+ const result=await page.evaluate(async()=>{
+  const {exportWord,importWord}=await import('/assets/word-format.js');const {validateStructuredImport}=await import('/assets/structured-bundle.js');
+  const p=text=>({type:'paragraph',content:[{type:'text',text}]}),first={header:'FIRST HEADER',footer:'FIRST FOOTER',pageNumbers:true,mode:'pages'},second={layout:{paper:'Letter',orientation:'landscape',margin:25},page:{header:'SECOND HEADER',footer:'',pageNumbers:false,mode:'pages'}};
+  const r={version:2,originalMarkdown:'',layout:{paper:'A4',orientation:'portrait',margin:20},page:first,content:{type:'doc',content:[p('Section one'),{type:'officeSectionBreak',attrs:second},p('Section two')]}};
+  const bytes=exportWord(r),back=await importWord(bytes);validateStructuredImport(back,true);return {r,back,bytes:Array.from(bytes)};
+ });expect(result.back).toEqual(result.r);const {writeFile}=await import('node:fs/promises');await writeFile(testInfo.outputPath('v2-mixed-sections.docx'),Buffer.from(result.bytes));
+});

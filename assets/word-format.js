@@ -1,6 +1,6 @@
 // Bounded, local OOXML interchange. No remote service, macros or silent removal of unsupported content.
 import {validateRich,safeLink} from './rich-format.js';
-import {PAGE_DEFAULTS,HIGHLIGHTS,imageBytes,imageSource,validImage,V2_FONT_NAMES,validPointSize,validColor,colorCSS,validParagraphValue,footnoteIndex} from './page-format.js';
+import {PAGE_DEFAULTS,HIGHLIGHTS,imageBytes,imageSource,validImage,V2_FONT_NAMES,validPointSize,validColor,colorCSS,validParagraphValue,footnoteIndex,validateSection,SECTION_LIMIT} from './page-format.js';
 import {DEFAULT_LAYOUT,validateLayout,FONTS,SIZES,COLORS,SPACING,ALIGN} from './authoring-format.js';
 const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -63,7 +63,7 @@ export async function readWordPackage(input){
 const FONT=V2_FONT_NAMES;
 const twips=mm=>Math.round(mm*1440/25.4);
 const dims=p=>p.paper==='A4'?[11906,16838]:[12240,15840];
-function pageXml(layout,refs=''){const p=validateLayout(layout??DEFAULT_LAYOUT);let [w,h]=dims(p);if(p.orientation==='landscape')[w,h]=[h,w];const m=twips(p.margin);return '<w:sectPr>'+refs+'<w:pgSz w:w="'+w+'" w:h="'+h+'"'+(p.orientation==='landscape'?' w:orient="landscape"':'')+'/><w:pgMar w:top="'+m+'" w:right="'+m+'" w:bottom="'+m+'" w:left="'+m+'" w:header="454" w:footer="454" w:gutter="0"/></w:sectPr>';}
+function pageXml(layout,refs='',nextPage=false){const p=validateLayout(layout??DEFAULT_LAYOUT);let [w,h]=dims(p);if(p.orientation==='landscape')[w,h]=[h,w];const m=twips(p.margin);return '<w:sectPr>'+refs+(nextPage?'<w:type w:val="nextPage"/>':'')+'<w:pgSz w:w="'+w+'" w:h="'+h+'"'+(p.orientation==='landscape'?' w:orient="landscape"':'')+'/><w:pgMar w:top="'+m+'" w:right="'+m+'" w:bottom="'+m+'" w:left="'+m+'" w:header="454" w:footer="454" w:gutter="0"/></w:sectPr>';}
 const tag=(n,v)=>'<w:'+n+' w:val="'+esc(v)+'"/>';
 export function exportWord(rich){
  validateRich(rich,true);const rels=[],numbering=[],parts={},extraRels=[],overrides=[];let nextLink=1,nextNum=1,nextImage=1;const notes=footnoteIndex(rich.content);
@@ -92,6 +92,7 @@ export function exportWord(rich){
   if(a.officeSpacing||a.officeBefore||a.officeAfter)p+='<w:spacing'+(a.officeSpacing?' w:line="'+Math.round(a.officeSpacing*240)+'" w:lineRule="auto"':'')+(a.officeBefore?' w:before="'+a.officeBefore*20+'"':'')+(a.officeAfter?' w:after="'+a.officeAfter*20+'"':'')+'/>';
   return '<w:p>'+(p?'<w:pPr>'+p+'</w:pPr>':'')+(n.content??[]).map(inline).join('')+'</w:p>';
  }
+ let activeLayout=rich.layout??DEFAULT_LAYOUT;
  function block(n){
   if(n.type==='officePageBreak')return '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
   if(n.type==='officeImage'){
@@ -120,7 +121,7 @@ export function exportWord(rich){
     }
    }
    if(!cols||grid.some(row=>row.length!==cols||Array.from({length:cols},(_,i)=>row[i]).some(x=>!x)))fail('Non-rectangular table.');
-   const explicit=widths.some(x=>x>0),layout=rich.layout??DEFAULT_LAYOUT,[pw,ph]=dims(layout),usable=(layout.orientation==='landscape'?ph:pw)-2*twips(layout.margin);
+   const explicit=widths.some(x=>x>0),layout=activeLayout,[pw,ph]=dims(layout),usable=(layout.orientation==='landscape'?ph:pw)-2*twips(layout.margin);
    if(explicit&&Array.from({length:cols},(_,i)=>widths[i]).some(x=>!x))fail('Partial custom widths require native Office export.');
    const tw=Array.from({length:cols},(_,i)=>explicit?widths[i]*15:Math.floor(usable/cols));
    const total=tw.reduce((x,y)=>x+y,0);if(total>usable+15)fail('Table exceeds supported page width.');
@@ -134,19 +135,32 @@ export function exportWord(rich){
   fail('Unsupported block '+n.type+'. Export native Office JSON or LaTeX instead.');
  }
  if(notes.size){parts['word/footnotes.xml']=xml('<w:footnotes xmlns:w="'+W+'"><w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>'+Array.from(notes.values(),n=>'<w:footnote w:id="'+n.number+'"><w:p><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> '+esc(n.text)+'</w:t></w:r></w:p></w:footnote>').join('')+'</w:footnotes>');extraRels.push({id:'rFootnotes',type:'footnotes',target:'footnotes.xml'});overrides.push('<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>');}
- let refs='';
- const page=rich.page??PAGE_DEFAULTS;
- if(page.mode==='pages')for(const type of ['header','footer']){
-  if(!page[type]&&!(type==='footer'&&page.pageNumbers))continue;
-  const id=type==='header'?'rHeader':'rFooter',target=type+'1.xml',root=type==='header'?'hdr':'ftr';
-  const field=type==='footer'&&page.pageNumbers?'<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>':'';
-  const text=page[type]?'<w:r><w:t xml:space="preserve">'+esc(page[type])+'</w:t></w:r>':'';
-  const layout=rich.layout??DEFAULT_LAYOUT,[pw,ph]=dims(layout),usable=(layout.orientation==='landscape'?ph:pw)-2*twips(layout.margin);const gap=text&&field?'<w:r><w:tab/></w:r>':'';const pr=field?(text?'<w:pPr><w:tabs><w:tab w:val="right" w:pos="'+usable+'"/></w:tabs></w:pPr>':'<w:pPr><w:jc w:val="right"/></w:pPr>'):'';
-  parts['word/'+target]=xml('<w:'+root+' xmlns:w="'+W+'"><w:p>'+pr+text+gap+field+'</w:p></w:'+root+'>');
-  extraRels.push({id,type,target});overrides.push('<Override PartName="/word/'+target+'" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.'+type+'+xml"/>');
-  refs+='<w:'+type+'Reference w:type="default" r:id="'+id+'"/>';
+ const mixed=rich.content.content.some(n=>n.type==='officeSectionBreak');
+ if(mixed&&rich.page?.mode!=='pages')fail('Use Pages mode to export mixed sections.');
+ let sectionId=0;
+ function sectionXml(layout,page,nextPage=false){
+  let refs='';const seq=++sectionId;
+  if(page.mode==='pages')for(const type of ['header','footer']){
+   // In mixed documents explicit empty parts reset Word's linked-to-previous behavior.
+   if(!mixed&&!page[type]&&!(type==='footer'&&page.pageNumbers))continue;
+   const id=(type==='header'?'rHeader':'rFooter')+seq,target=type+seq+'.xml',root=type==='header'?'hdr':'ftr';
+   const field=type==='footer'&&page.pageNumbers?'<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>':'';
+   const text=page[type]?'<w:r><w:t xml:space="preserve">'+esc(page[type])+'</w:t></w:r>':'';
+   const [pw,ph]=dims(layout),usable=(layout.orientation==='landscape'?ph:pw)-2*twips(layout.margin),gap=text&&field?'<w:r><w:tab/></w:r>':'',pr=field?(text?'<w:pPr><w:tabs><w:tab w:val="right" w:pos="'+usable+'"/></w:tabs></w:pPr>':'<w:pPr><w:jc w:val="right"/></w:pPr>'):'';
+   parts['word/'+target]=xml('<w:'+root+' xmlns:w="'+W+'"><w:p>'+pr+text+gap+field+'</w:p></w:'+root+'>');
+   extraRels.push({id,type,target});overrides.push('<Override PartName="/word/'+target+'" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.'+type+'+xml"/>');
+   refs+='<w:'+type+'Reference w:type="default" r:id="'+id+'"/>';
+  }
+  return pageXml(layout,refs,nextPage);
  }
- const document=xml('<w:document xmlns:w="'+W+'" xmlns:r="'+R+'" xmlns:wp="'+WP+'" xmlns:a="'+A+'" xmlns:pic="'+PIC+'"><w:body>'+rich.content.content.map(block).join('')+pageXml(rich.layout,refs)+'</w:body></w:document>');
+ let activePage=rich.page??PAGE_DEFAULTS,body='';
+ for(const n of rich.content.content){
+  if(n.type==='officeSectionBreak'){
+   const next=validateSection(n.attrs);body+='<w:p><w:pPr>'+sectionXml(activeLayout,activePage,true)+'</w:pPr></w:p>';
+   activeLayout=next.layout;activePage=next.page;
+  }else body+=block(n);
+ }
+ const document=xml('<w:document xmlns:w="'+W+'" xmlns:r="'+R+'" xmlns:wp="'+WP+'" xmlns:a="'+A+'" xmlns:pic="'+PIC+'"><w:body>'+body+sectionXml(activeLayout,activePage)+'</w:body></w:document>');
  const styles=xml('<w:styles xmlns:w="'+W+'"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'+[1,2,3,4,5,6].map((i)=>'<w:style w:type="paragraph" w:styleId="Heading'+i+'"><w:name w:val="heading '+i+'"/><w:basedOn w:val="Normal"/><w:pPr><w:outlineLvl w:val="'+(i-1)+'"/></w:pPr><w:rPr><w:b/><w:sz w:val="'+[40,32,28,24,22,22][i-1]+'"/></w:rPr></w:style>').join('')+'</w:styles>');
  const nums=xml('<w:numbering xmlns:w="'+W+'">'+numbering.map(n=>'<w:abstractNum w:abstractNumId="'+n.id+'"><w:multiLevelType w:val="singleLevel"/><w:lvl w:ilvl="0">'+tag('start',n.start)+tag('numFmt',n.type==='bulletList'?'bullet':'decimal')+tag('lvlText',n.type==='bulletList'?'•':'%1.')+'<w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum>').join('')+numbering.map(n=>'<w:num w:numId="'+n.id+'">'+tag('abstractNumId',n.id)+'</w:num>').join('')+'</w:numbering>');
  const rel=(id,type,target,ext=false)=>'<Relationship Id="'+esc(id)+'" Type="'+R+'/'+type+'" Target="'+esc(target)+'"'+(ext?' TargetMode="External"':'')+'/>';
@@ -258,10 +272,32 @@ export async function importWord(input){
   if(!Number.isFinite(height)||Math.abs(height-width*img.h/img.w)>2)fail('Non-proportional image sizing not supported.');
   const attrs={src,alt:(pr.getAttribute('descr')??pr.getAttribute('name')??'').slice(0,200),width};if(!validImage(attrs))fail('Unsupported image dimensions or description.');return {type:'officeImage',attrs};
  }
- let layout=DEFAULT_LAYOUT;const result=[];let list=null,listId=null,section=false;
+ let layout=DEFAULT_LAYOUT;const result=[],sectionSettings=[],markers=[];let list=null,listId=null,section=false;
+ async function readSection(n){
+  check(n,['pgSz','pgMar','cols','docGrid','headerReference','footerReference','type']);
+  const type=val(one(n,'type'));if(type&&type!=='nextPage')fail('Only next-page sections are supported.');
+  const previous=sectionSettings.at(-1)?.page??PAGE_DEFAULTS,sectionPage={...previous,mode:'pages'};
+  for(const kind of ['header','footer']){const ref=one(n,kind+'Reference');if(ref){if(attr(ref,'type')!=='default')fail('Different first/even page headers are unsupported.');const v=await marginContent(ref.getAttributeNS(R,'id'),kind);sectionPage[kind]=v.text;if(kind==='footer')sectionPage.pageNumbers=v.number;}}
+  const sz=one(n,'pgSz'),m=one(n,'pgMar');if(!sz||!m)fail('Unsupported section settings.');let w=Number(attr(sz,'w')),h=Number(attr(sz,'h'));const orientation=w>h?'landscape':'portrait';if(w>h)[w,h]=[h,w];
+  const paper=Object.keys({A4:1,Letter:1}).find(p=>{const [a,b]=dims({paper:p});return Math.abs(w-a)<=10&&Math.abs(h-b)<=10;});const margin=Number(attr(m,'top'));
+  if(!paper||['left','right','bottom'].some(k=>Number(attr(m,k))!==margin)||Number(attr(m,'gutter')??0)!==0)fail('Unsupported page dimensions or asymmetric margins.');
+  const mm=[12,20,25,30].find(k=>Math.abs(twips(k)-margin)<=25);if(!mm)fail('Unsupported page margins.');
+  const col=one(n,'cols');if(col&&Number(attr(col,'num')??1)!==1)fail('Multi-column sections not supported.');
+  return validateSection({layout:{paper,orientation,margin:mm},page:sectionPage});
+ }
  for(const n of children(body)){
   if(n.namespaceURI!==W||section)fail('Unsupported content after section settings.');
-  if(n.localName==='sectPr'){section=true;check(n,['pgSz','pgMar','cols','docGrid','headerReference','footerReference']);for(const kind of ['header','footer']){const ref=one(n,kind+'Reference');if(ref){if(attr(ref,'type')!=='default')fail('Different first/even page headers are unsupported.');const v=await marginContent(ref.getAttributeNS(R,'id'),kind);page[kind]=v.text;if(v.number)page.pageNumbers=true;}}const sz=one(n,'pgSz'),m=one(n,'pgMar');if(!sz||!m)fail('Unsupported section settings.');let w=Number(attr(sz,'w')),h=Number(attr(sz,'h'));const orientation=w>h?'landscape':'portrait';if(w>h)[w,h]=[h,w];const paper=Object.keys({A4:1,Letter:1}).find(p=>{const [a,b]=dims({paper:p});return Math.abs(w-a)<=10&&Math.abs(h-b)<=10;});const margin=Number(attr(m,'top'));if(!paper||['left','right','bottom'].some(k=>Number(attr(m,k))!==margin)||Number(attr(m,'gutter')??0)!==0)fail('Unsupported page dimensions or asymmetric margins.');const mm=[12,20,25,30].find(k=>Math.abs(twips(k)-margin)<=25);if(!mm)fail('Unsupported page margins.');const col=one(n,'cols');if(col&&Number(attr(col,'num')??1)!==1)fail('Multi-column sections not supported.');layout={paper,orientation,margin:mm};continue;}
+  if(n.localName==='sectPr'){section=true;sectionSettings.push(await readSection(n));continue;}
+  if(n.localName==='p'){
+   const pr=one(n,'pPr'),sect=one(pr,'sectPr');
+   if(sect){
+    if(markers.length>=SECTION_LIMIT)fail('Section limit exceeded.');
+    // Preserve text and ordinary paragraph properties preceding a section break.
+    const copy=n.cloneNode(true),copyPr=one(copy,'pPr');one(copyPr,'sectPr').remove();if(!children(copyPr).length)copyPr.remove();
+    if(children(copy).length){const p=paragraph(copy);if(p.num!==null)fail('Section break within list is unsupported.');result.push(p.node);}
+    list=null;listId=null;sectionSettings.push(await readSection(sect));markers.push(result.length);result.push(null);continue;
+   }
+  }
   if(n.localName==='tbl'){list=null;listId=null;result.push(table(n));continue;}
   if(n.localName!=='p')fail('Unsupported document block '+n.localName+'.');
   const only=children(n).filter(x=>x.localName!=='pPr'),runs=only.length===1&&only[0].localName==='r'?children(only[0]):[];
@@ -271,5 +307,6 @@ export async function importWord(input){
   if(p.num!==null){const spec=numbers.get(p.num);if(listId!==p.num){list={type:spec.type,...(spec.type==='orderedList'?{attrs:{start:spec.start}}:{}),content:[]};result.push(list);listId=p.num;}list.content.push({type:'listItem',content:[p.node]});}
   else{list=null;listId=null;result.push(p.node);}
  }
+ if(markers.length&&sectionSettings.length!==markers.length+1)fail('Missing final section settings.');if(sectionSettings.length){layout=sectionSettings[0].layout;Object.assign(page,sectionSettings[0].page);for(let i=0;i<markers.length;i++)result[markers[i]]={type:'officeSectionBreak',attrs:sectionSettings[i+1]};}
  if(usedNotes.size!==footnotes.size)fail('Unreferenced footnote content cannot be discarded.');return validateRich({version:2,originalMarkdown:'',content:{type:'doc',content:result.length?result:[{type:'paragraph'}]},layout,page},true);
 }

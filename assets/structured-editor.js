@@ -20,7 +20,7 @@ import {createPublicationDialog} from './publication-dialog.js';
 function officeExtensions(guest=false,layoutExtension=null){return [
    StarterKit.configure({heading:{levels:guest?[1,2,3,4,5,6]:[1,2,3]},trailingNode:false,link:{openOnClick:false,autolink:false,linkOnPaste:false,HTMLAttributes:{target:'_blank',rel:'noopener noreferrer'},isAllowedUri:(url,ctx)=>safeLink(url)&&ctx.defaultValidate(url)}}),
    TableKit.configure({table:{resizable:guest}}),
-  ...(guest?[GuestTypography,ParagraphStyle,GuestParagraph]:[Typography,ParagraphStyle]),InlineEquation,DisplayEquation,AcademicBlock,AcademicReference,AcademicIndex,ResearchCatalog,ResearchCitation,ResearchIndex,...(guest?[OfficeImage,OfficePageBreak,OfficeFootnote,Highlight,Subscript,Superscript,...(layoutExtension?[layoutExtension]:[])]:[])];}
+  ...(guest?[GuestTypography,ParagraphStyle,GuestParagraph]:[Typography,ParagraphStyle]),InlineEquation,DisplayEquation,AcademicBlock,AcademicReference,AcademicIndex,ResearchCatalog,ResearchCitation,ResearchIndex,...(guest?[OfficeImage,OfficePageBreak,OfficeSectionBreak,OfficeFootnote,Highlight,Subscript,Superscript,...(layoutExtension?[layoutExtension]:[])]:[])];}
 export function validateStructuredImport(rich,guest=false){
  validateRich(rich,guest);const schema=getSchema(officeExtensions(guest&&rich.version===2));const node=schema.nodeFromJSON(rich.content);node.check();
  // Reject a payload that would lose any supplied node or mark attributes.
