@@ -2,7 +2,7 @@ import {Editor,getSchema} from '@tiptap/core';
 import {DOMParser as PMDOMParser} from '@tiptap/pm/model';
 import {Selection,NodeSelection,TextSelection} from '@tiptap/pm/state';
 import {PAGE_DEFAULTS,HIGHLIGHTS,validatePageSettings,validImage,V2_FONT_NAMES,validPointSize,validColor,validParagraphValue,colorCSS,validFootnote,footnoteIndex,validateSection} from './page-format.js';
-import {OfficeImage,OfficePageBreak,OfficeSectionBreak,OfficeFootnote,Highlight,Subscript,Superscript,pageLayoutExtension,clipboardHTML,rasterizeImage} from './page-editor.js';
+import {OfficeImage,OfficePageBreak,OfficeSectionBreak,OfficeFootnote,Highlight,Subscript,Superscript,pageLayoutExtension,clipboardHTML,rasterizeImage,createPrintSurface} from './page-editor.js';
 import {Typography,ParagraphStyle,GuestTypography,GuestParagraph} from './authoring-extensions.js';
 import {FONTS,SIZES,COLORS,ALIGN,SPACING,DEFAULT_LAYOUT,validateLayout,pageWidth} from './authoring-format.js';
 import StarterKit from '@tiptap/starter-kit';
@@ -46,6 +46,10 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
  const checkRich=value=>validateRich(value,modern);
  const snapshot=content=>({...rich,...(modern?{version:2,page:{...page}}:{}),content,...(layout?{layout}:{})});
  const noteList=el('section');noteList.className='office-footnote-list';noteList.hidden=true;noteList.setAttribute('aria-label','Document footnotes');if(modern)frame.append(noteList);
+ let printSurface=null;
+ function clearPrintSurface(){printSurface?.remove();printSurface=null;frame.classList.remove('office-has-print-surface');}
+ function preparePrintSurface(){if(!modern||!active||!editor||blocked||composing)return;clearPrintSurface();printSurface=createPrintSurface(editor.view.dom);let section=0;const hasSections=editor.getJSON().content.some(n=>n.type==='officeSectionBreak');if(hasSections)for(const block of printSurface.children){if(block.hasAttribute('data-office-section-break'))section++;else block.dataset.officeSection='s'+section;}frame.insertBefore(printSurface,noteList);frame.classList.add('office-has-print-surface');}
+ if(modern){window.addEventListener('beforeprint',preparePrintSurface);window.addEventListener('afterprint',clearPrintSurface);}
  const pageStatus=el('p');pageStatus.className='office-page-status';pageStatus.setAttribute('aria-live','off');
  const researchDialog=createResearchDialog(doc,panel,content=>checkRich(snapshot(content)),message=>{note.textContent=message;},onBibExport);
  const academicDialog=createAcademicDialog(doc,panel,content=>checkRich(snapshot(content)),message=>{note.textContent=message;});
@@ -153,7 +157,7 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
  paperSize.value=(layout??DEFAULT_LAYOUT).paper;orientation.value=(layout??DEFAULT_LAYOUT).orientation;margins.value=String((layout??DEFAULT_LAYOUT).margin);
  const publication=createPublicationDialog(doc,panel,()=>{if(!rich||!active||blocked||composing)throw Error('Finish editing the structured document before exporting.');return rich;},onPrintTitle);
  const publicationButton=button('Academic publication',()=>publication.open());pageSettings.append(publicationButton);
- const print=button('Print / Save PDF',()=>{if(!active||!editor||blocked||composing)return;if(modern&&footnoteIndex(editor.getJSON()).size&&!window.confirm('Browser PDF places footnotes in a Notes section at the end. Continue?'))return;const old=doc.title;doc.title=onPrintTitle?.()||old;doc.body.classList.add('office-printing');const clean=()=>{doc.body.classList.remove('office-printing');doc.title=old;};window.addEventListener('afterprint',clean,{once:true});try{window.print();}catch{clean();}});pageSettings.append(print);
+ const print=button('Print / Save PDF',()=>{if(!active||!editor||blocked||composing)return;if(modern&&footnoteIndex(editor.getJSON()).size&&!window.confirm('Browser PDF places footnotes in a Notes section at the end. Continue?'))return;const old=doc.title;doc.title=onPrintTitle?.()||old;doc.body.classList.add('office-printing');if(modern)preparePrintSurface();const clean=()=>{clearPrintSurface();doc.body.classList.remove('office-printing');doc.title=old;};window.addEventListener('afterprint',clean,{once:true});try{window.print();}catch{clean();}});pageSettings.append(print);
  tool('Toggle header row',e=>e.chain().focus().toggleHeaderRow().run(),{richOnly:true,can:e=>e.can().toggleHeaderRow()});
  tool('Toggle header column',e=>e.chain().focus().toggleHeaderColumn().run(),{richOnly:true,can:e=>e.can().toggleHeaderColumn()});
  if(modern){

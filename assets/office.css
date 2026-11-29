@@ -143,3 +143,16 @@
 .office-sections>.office-layout-widget .office-page-gap{left:calc(-1 * var(--office-gap-margin,20mm));right:calc(-1 * var(--office-gap-margin,20mm));bottom:var(--office-next-margin,20mm)}
 .office-sections>.office-layout-widget .office-page-footer{bottom:calc(var(--office-next-margin,20mm) + 36px)}
 @media print{.office-modern-editor .visual-page>[data-office-section]{width:auto!important;max-width:100%!important;margin-left:var(--office-section-left,0pt)!important;margin-right:var(--office-section-right,0pt)!important}.office-modern-editor .visual-page>[data-office-section-break]{display:none!important}.office-modern-editor .visual-page img[data-office-section]{width:auto!important;margin-inline:auto!important}}
+
+.office-print-surface{display:none}
+@media print{
+ .office-has-print-surface>.office-print-surface{display:block!important}
+ .office-has-print-surface>div:not(.office-print-surface):has(>.ProseMirror){display:none!important}
+ .office-print-surface .tableWrapper{overflow:visible!important}
+ .office-print-surface table{break-inside:auto!important}
+ .office-print-surface thead{display:table-header-group!important}
+ .office-print-surface tr{break-inside:avoid-page}
+ .office-print-surface>[data-office-section-break]{display:none!important}
+ .office-print-surface [data-office-page-break]{break-after:page}
+ .office-print-surface p{orphans:2;widows:2}
+}

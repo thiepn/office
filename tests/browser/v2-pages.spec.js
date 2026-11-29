@@ -70,7 +70,7 @@ test('V2 recovers an earlier revision as a separate copy without mutating the or
  expect(rows).toHaveLength(2);const original=rows.find(x=>x.id===id),copy=rows.find(x=>x.id!==id);expect(original.revision).toBe(1);expect(original.history).toHaveLength(1);expect(original.rich.content.content[0].content[0].text).toBe('Current revision');expect(copy.rich.content.content[0].content[0].text).toBe('Original revision');
 });
 
-test('V2 long paragraph flows across physical pages without splitting saved content',async({page},testInfo)=>{
+test('V2 long paragraph flows across physical pages without splitting saved content',async({page,browserName},testInfo)=>{
  await page.setViewportSize({width:1440,height:960});await page.goto('/');
  const value=Array.from({length:260},(_,i)=>'Word '+(i+1)+' continues across the measured page.').join(' ');
  const id=await page.evaluate(async value=>{const {openOffice}=await import('/assets/store.js');const s=await openOffice();const d=await s.add('Long paragraph','',{version:2,originalMarkdown:'',page:{header:'Long paragraph',footer:'',pageNumbers:true,mode:'pages'},content:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:value}]}]}});s.db.close();return d.id;},value);
@@ -80,17 +80,19 @@ test('V2 long paragraph flows across physical pages without splitting saved cont
  await editor.locator(':scope > p').click({position:{x:20,y:10}});await page.keyboard.press('Home');await page.keyboard.insertText('START ');await expect(page.getByRole('status')).toHaveText('Saved locally');
  const stored=await page.evaluate(async id=>{const {openOffice}=await import('/assets/store.js');const s=await openOffice();const d=await s.get(id);s.db.close();return d.rich.content;},id);expect(stored.content).toHaveLength(1);expect(stored.content[0].content.map(x=>x.text).join('')).toBe('START '+value);
  await page.screenshot({path:testInfo.outputPath('v2-line-pagination.png'),fullPage:true});
+ if(browserName==='chromium'){await page.evaluate(()=>document.body.classList.add('office-printing'));await page.pdf({path:testInfo.outputPath('v2-line-pagination.pdf'),preferCSSPageSize:true,printBackground:true});}
 });
-test('V2 long table splits at row boundaries and repeats header without persisting duplicates',async({page},testInfo)=>{
+test('V2 long table splits at row boundaries and repeats header without persisting duplicates',async({page,browserName},testInfo)=>{
  await page.setViewportSize({width:1440,height:960});await page.goto('/');
  const id=await page.evaluate(async()=>{const {openOffice}=await import('/assets/store.js');const s=await openOffice();const cell=(t,head=false)=>({type:head?'tableHeader':'tableCell',attrs:{colspan:1,rowspan:1,colwidth:null},content:[{type:'paragraph',content:[{type:'text',text:t}]}]});const rows=Array.from({length:46},(_,i)=>({type:'tableRow',content:[cell(i?'Row '+i:'Heading',!i),cell(i?'Data '+i:'Value',!i)]}));const d=await s.add('Long table','',{version:2,originalMarkdown:'',page:{header:'',footer:'',pageNumbers:true,mode:'pages'},content:{type:'doc',content:[{type:'table',content:rows}]}});s.db.close();return d.id;});
  await page.goto('/docs/?id='+id);const editor=editorFor(page);await expect(editor).toBeVisible();await expect.poll(()=>editor.locator('tr.office-layout-row').count()).toBeGreaterThan(0);await expect.poll(()=>editor.locator('.office-repeat-header').count()).toBeGreaterThan(0);
  expect(await editor.locator('.tableWrapper > table > tbody > tr:not(.office-layout-row)').count()).toBe(46);
  const record=await page.evaluate(async id=>{const {openOffice}=await import('/assets/store.js');const s=await openOffice();const d=await s.get(id);s.db.close();return d;},id);expect(record.revision).toBe(0);expect(record.rich.content.content[0].content).toHaveLength(46);
  await page.screenshot({path:testInfo.outputPath('v2-row-pagination.png'),fullPage:true});
+ if(browserName==='chromium'){await page.evaluate(()=>document.body.classList.add('office-printing'));await page.pdf({path:testInfo.outputPath('v2-row-pagination.pdf'),preferCSSPageSize:true,printBackground:true});}
 });
 
-test('V2 section-specific layout persists and derives named print pages without storing widgets',async({page},testInfo)=>{
+test('V2 section-specific layout persists and derives named print pages without storing widgets',async({page,browserName},testInfo)=>{
  const editor=await create(page);await editor.fill('SECTION ONE');await expect(page.getByRole('status')).toHaveText('Saved locally');await editor.locator('p').first().click();
  await menu(page,'Insert');await page.getByRole('button',{name:'Section break after block'}).click();
  const dialog=page.getByRole('dialog',{name:'Section settings'});await dialog.getByLabel('Section paper size').selectOption('Letter');await dialog.getByLabel('Section orientation').selectOption('landscape');await dialog.getByLabel('Section margins').selectOption('25');await dialog.getByLabel('Section header').fill('SECTION TWO HEADER');await dialog.getByLabel('Section footer').fill('SECOND FOOTER');await dialog.getByLabel('Section page numbers').check();await dialog.getByRole('button',{name:'Apply section'}).click();
@@ -98,4 +100,5 @@ test('V2 section-specific layout persists and derives named print pages without 
  await expect(editor.locator('[data-office-section=s1]')).toContainText('SECTION TWO');await expect.poll(()=>page.locator('style[data-office-print]').textContent()).toContain('@page officeSection1 { size: Letter landscape; margin: 25mm;');
  await page.reload();await expect(editor.locator('[data-office-section=s1]')).toContainText('SECTION TWO');await expect(editor.locator('[data-office-section-break]')).toHaveCount(1);
  await page.screenshot({path:testInfo.outputPath('v2-section-layout.png'),fullPage:true});
+ if(browserName==='chromium'){await page.evaluate(()=>document.body.classList.add('office-printing'));await page.pdf({path:testInfo.outputPath('v2-section-layout.pdf'),preferCSSPageSize:true,printBackground:true});}
 });
