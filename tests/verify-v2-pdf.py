@@ -2,6 +2,7 @@
 import pathlib
 import re
 import subprocess
+import zipfile
 
 root = pathlib.Path("test-results")
 def artifact(name):
@@ -37,7 +38,7 @@ assert "SECTION TWO" in p2 and "SECTION TWO HEADER" in p2 and "SECOND FOOTER" in
 print("PASS: actual paragraph text, repeated table headers, row order and mixed A4/Letter PDF geometry")
 
 for stem in ("v2-line-pagination", "v2-row-pagination"):
-    baseline = stem + ".pdf"
+    baseline = stem + "-zoom-100.pdf"
     for zoom in (75, 125):
         variant = f"{stem}-zoom-{zoom}.pdf"
         assert pages(variant) == pages(baseline), (variant, "physical page count changed")
@@ -47,3 +48,13 @@ for stem in ("v2-line-pagination", "v2-row-pagination"):
             return re.findall(r"Page\s+\d+\s+size:\s+([\d.]+)\s+x\s+([\d.]+)", info)
         assert sizes(variant) and sizes(variant) == sizes(baseline), (variant, "page geometry changed")
 print("PASS: actual multipage paragraph/table PDF text, page counts and physical geometry are invariant at 75%, 100% and 125% zoom")
+
+for stem in ("v2-line-pagination", "v2-row-pagination"):
+    with zipfile.ZipFile(artifact(stem + "-zoom-100.docx")) as reference:
+        for zoom in (75, 125):
+            with zipfile.ZipFile(artifact(f"{stem}-zoom-{zoom}.docx")) as variant:
+                names = sorted(reference.namelist())
+                assert sorted(variant.namelist()) == names
+                for name in names:
+                    assert reference.read(name) == variant.read(name), (stem, zoom, name)
+print("PASS: Word export package parts invariant at 75%, 100% and 125% view zoom")
