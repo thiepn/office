@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {planMeasuredPages} from '../assets/v3/page-plan.js';
+const section=(id,height=100)=>({id,geometry:{width:80,height,top:10,bottom:10,left:10,right:10}});
+const block=(id,heights,sectionId='a',extra={})=>({id,sectionId,units:heights.map(height=>({height})),...extra});
+test('measured fragments preserve order and reserve page footnotes',()=>{
+ const b=block('p',[30,30,30]);b.units[1].notes=[{id:'note',height:25}];
+ const plan=planMeasuredPages({sections:[section('a')],blocks:[b]});
+ assert.deepEqual(plan.pages.flatMap(p=>p.fragments.map(f=>[f.from,f.to])),[[0,1],[1,2],[2,3]]);
+ assert.equal(plan.pages[1].footnotes[0].id,'note');assert.equal(plan.diagnostics.length,0);
+});
+test('repeated table headers consume capacity without duplicating body fragments',()=>{
+ const plan=planMeasuredPages({sections:[section('a')],blocks:[block('table',[40,40,40], 'a',{repeatHeaderHeight:20})]});
+ assert.deepEqual(plan.pages.map(p=>p.fragments.map(f=>[f.from,f.to,f.repeatHeaderHeight])),[[[0,2,0]],[[2,3,20]]]);
+});
+test('explicit blank pages, section geometry and oversize diagnostics',()=>{
+ const plan=planMeasuredPages({sections:[section('a'),section('b',200)],blocks:[block('one',[10]),{id:'break1',sectionId:'a',kind:'break'},{id:'break2',sectionId:'a',kind:'break'},block('two',[100],'a'),block('three',[100],'b')]});
+ assert.equal(plan.pages.length,4);assert.equal(plan.pages[1].fragments.length,0);assert.equal(plan.pages[3].geometry.height,200);
+ assert.equal(plan.diagnostics[0].code,'oversized-fragment');
+});
+test('atomic objects move intact; invalid geometry and limits fail closed',()=>{
+ const plan=planMeasuredPages({sections:[section('a')],blocks:[block('one',[60]),block('two',[20,20],'a',{atomic:true})]});
+ assert.deepEqual(plan.pages.map(p=>p.fragments.map(f=>f.blockId)),[['one'],['two']]);
+ assert.throws(()=>planMeasuredPages({sections:[section('a',10)],blocks:[]}),/geometry/);
+ assert.throws(()=>planMeasuredPages({sections:[section('a')],blocks:[block('one',[80,80])],maxPages:1}),/limit/);
+});
