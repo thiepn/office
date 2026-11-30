@@ -1,0 +1,39 @@
+name: Office V3 PDF feasibility
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/v3-pdf-feasibility.yml'
+      - 'tests/v3-pdf-feasibility.mjs'
+      - 'tests/verify-v3-pdf-feasibility.py'
+      - 'tests/fixtures/v3-pdf-probe.*'
+permissions:
+  contents: read
+jobs:
+  browser-compiler-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - name: Install isolated pinned compiler probe (not a production dependency)
+        run: npm install --prefix "$RUNNER_TEMP/office-v3-typst" --ignore-scripts --no-audit --no-fund --no-save @myriaddreamin/typst.ts@0.7.0 @myriaddreamin/typst-ts-web-compiler@0.7.0
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends poppler-utils fonts-dejavu-core fonts-lmodern fonts-noto-cjk fontconfig
+      - name: Compile isolated browser PDFs with local fonts and restricted CSP
+        run: node tests/v3-pdf-feasibility.mjs "$RUNNER_TEMP/office-v3-typst" "$RUNNER_TEMP/office-v3-pdf-evidence"
+      - name: Inspect PDF text, physical geometry and render pages
+        run: python3 tests/verify-v3-pdf-feasibility.py "$RUNNER_TEMP/office-v3-pdf-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: office-v3-pdf-feasibility-evidence
+          path: ${{ runner.temp }}/office-v3-pdf-evidence
+          if-no-files-found: warn
