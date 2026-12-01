@@ -1,4 +1,5 @@
 import {exportPublication,PUBLICATION_TEMPLATES} from './publication-format.js';
+import {exportTypstProject,typstProjectZip} from './v3/typst-export.js';
 export function createPublicationDialog(doc,panel,getSnapshot,getTitle){
  const el=(tag,text)=>{const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
  const d=el('dialog');d.className='office-equation-dialog office-research-dialog';d.setAttribute('aria-label','Academic publication');
@@ -17,6 +18,13 @@ export function createPublicationDialog(doc,panel,getSnapshot,getTitle){
    status.textContent=result.warnings.length?'Exported with warnings: '+result.warnings.join(' · '):'Standalone LaTeX exported.';
   }catch(e){status.textContent=e.message;}
  });
- d.append(el('h2','Academic publication'),label('Template',select),label('Author',author),label('Abstract (optional)',abstract),el('p','Download a complete .tex document. Compile locally twice with XeLaTeX (no shell escape). For immediate browser PDF use Print / Save PDF in the editor.'),download,status,button('Close publication',()=>d.close()));panel.append(d);
+ const typst=button('Download Typst project ZIP',()=>{
+  try{
+   const title=getTitle()||'Untitled',project=exportTypstProject(getSnapshot(),{title,author:author.value,abstract:abstract.value,template:select.value});
+   const url=URL.createObjectURL(new Blob([typstProjectZip(project)],{type:'application/zip'})),a=el('a');a.href=url;a.download=(title.replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,80)||'office-publication')+'-typst.zip';d.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   status.textContent=project.warnings.length?'Typst project exported with warnings: '+project.warnings.join(' · '):'Self-contained Typst source project exported.';
+  }catch(e){status.textContent=e.message;}
+ });
+ d.append(el('h2','Academic publication'),label('Template',select),label('Author',author),label('Abstract (optional)',abstract),el('p','Download a complete .tex document. Compile locally twice with XeLaTeX (no shell escape). For immediate browser PDF use Print / Save PDF in the editor.'),download,typst,status,button('Close publication',()=>d.close()));panel.append(d);
  return {open(){try{getSnapshot();status.textContent='';d.showModal();select.focus();}catch(e){status.textContent=e.message;}}};
 }

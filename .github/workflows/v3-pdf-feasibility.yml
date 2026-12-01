@@ -7,6 +7,9 @@ on:
       - 'tests/v3-pdf-feasibility.mjs'
       - 'tests/verify-v3-pdf-feasibility.py'
       - 'tests/fixtures/v3-pdf-probe.*'
+      - 'tests/fixtures/v3-office-typst-fixture.mjs'
+      - 'assets/v3/typst-*.js'
+      - 'assets/rich-format.js'
 permissions:
   contents: read
 jobs:

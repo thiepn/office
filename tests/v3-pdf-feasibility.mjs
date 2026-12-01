@@ -6,9 +6,12 @@ import {mkdir,readFile,writeFile,copyFile,mkdtemp,rm} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {execFileSync} from 'node:child_process';
+import {officeTypstProject} from './fixtures/v3-office-typst-fixture.mjs';
 const prefix=resolve(process.argv[2]??'.'),output=resolve(process.argv[3]??'v3-pdf-evidence');
 const root=await mkdtemp(join(tmpdir(),'office-v3-pdf-'));
 await mkdir(output,{recursive:true});
+const project=officeTypstProject(),officeInput={source:project.source,assets:Object.fromEntries(Object.entries(project.assets).map(([k,v])=>[k,Array.from(v)]))};
+await writeFile(join(output,'office-generated.typ'),project.source);
 const source=await readFile(new URL('./fixtures/v3-pdf-probe.typ',import.meta.url),'utf8');
 const font=(name)=>execFileSync('fc-match',['-f','%{file}',name],{encoding:'utf8'}).trim();
 const sources={
@@ -84,6 +87,9 @@ try{
    if(new TextDecoder().decode(pdf.slice(0,5))!=='%PDF-')throw Error('Invalid PDF signature');
    await writeFile(join(output,name+'.pdf'),pdf);
    console.log(name+' PDF bytes: '+pdf.length);
+   const office=Uint8Array.from(await page.evaluate(input=>globalThis.runOfficePdfProbe(input),officeInput));
+   if(external.length||errors.length||new TextDecoder().decode(office.slice(0,5))!=='%PDF-')throw Error('Office projection failed '+name);
+   await writeFile(join(output,name+'-office.pdf'),office);console.log(name+' generated Office PDF bytes: '+office.length);
   }finally{await browser.close();}
  }
 }finally{

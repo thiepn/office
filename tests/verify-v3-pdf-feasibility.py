@@ -19,3 +19,17 @@ for browser in ("chromium", "firefox", "webkit"):
     subprocess.run(["pdftoppm", "-r", "90", "-png", str(path), str(root / browser)], check=True)
     (root / (browser + "-pdfinfo.txt")).write_text(info)
     print("PASS:", browser, "selectable multilingual text, footnote placement, two physical page geometries")
+
+    office = root / (browser + "-office.pdf")
+    oi = run("pdfinfo", "-f", "1", "-l", "2", str(office))
+    assert re.search(r"^Pages:\s+2$", oi, re.M), (browser, oi)
+    odims = re.findall(r"^Page\s+\d+ size:\s+([\d.]+) x ([\d.]+) pts", oi, re.M)
+    assert len(odims)==2 and abs(float(odims[0][0])-595.28)<1 and abs(float(odims[1][0])-792)<1
+    ofirst = run("pdftotext","-f","1","-l","1",str(office),"-")
+    osecond = run("pdftotext","-f","2","-l","2",str(office),"-")
+    for marker in ("OfficeV3Source","Universität Köln","수학","OfficeV3Footnote","OfficeV3Row","OfficeV3Reference","OfficeV3Theorem","never.typ"):
+        assert marker in ofirst, (browser,marker,ofirst)
+    assert "OfficeV3Landscape" in osecond and "OfficeV3Bibliography" in osecond
+    subprocess.run(["pdftoppm","-r","90","-png",str(office),str(root/(browser+"-office"))],check=True)
+    (root/(browser+"-office-pdfinfo.txt")).write_text(oi)
+    print("PASS:",browser,"actual Office document projection")

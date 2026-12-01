@@ -1,7 +1,8 @@
 import {createTypstCompiler,CompileFormatEnum} from '@myriaddreamin/typst.ts/compiler';
 import {withAccessModel,withPackageRegistry} from '@myriaddreamin/typst.ts/dist/esm/options.init.mjs';
 import * as wrapper from '@myriaddreamin/typst-ts-web-compiler';
-globalThis.runOfficePdfProbe=async(source)=>{
+globalThis.runOfficePdfProbe=async(input)=>{
+ const {source,assets={}}=typeof input==='string'?{source:input}:input;
  // Pinned v0.7.0 init contract: a custom font-loader stage can add raw
  // bytes directly and disable default asset fetching. Avoid the upstream
  // Node-oriented dynamic-import fallback altogether.
@@ -19,6 +20,7 @@ globalThis.runOfficePdfProbe=async(source)=>{
   getModule:()=>new URL('/compiler.wasm',location.href).href,
   beforeBuild:[withAccessModel({getMTime:()=>undefined,isFile:()=>false,getRealPath:path=>path,readAll:()=>undefined}),withPackageRegistry({resolve:()=>{throw Error('External package access is prohibited');}}),localFonts]
  });
+ for(const [path,bytes] of Object.entries(assets)){if(!/^assets\/image-[0-9]+\.(png|jpg)$/.test(path))throw Error('Unapproved asset path');compiler.mapShadow('/'+path,Uint8Array.from(bytes));}
  compiler.addSource('/main.typ',source);
  const result=await compiler.compile({mainFilePath:'/main.typ',format:CompileFormatEnum.pdf,inputs:{}});
  if(!(result.result instanceof Uint8Array)||result.result.length<100)throw Error('Compiler did not return PDF bytes: '+JSON.stringify(result.diagnostics??[]));
