@@ -119,7 +119,7 @@ export function exportTypstProject(rich,{title='Untitled',author='',abstract='',
     return '$ '+math+' $\n\n';
    }
    case 'academicBlock':{const p=blockStyle(n,'academic');const args=['fill: rgb('+q(p?.background??'#f4f6fa')+')','inset: 8pt','radius: 3pt','width: 100%'];if(p?.borderWidthPt!==undefined||p?.borderColor)args.push('stroke: '+(p.borderWidthPt??1)+'pt + rgb('+q(p.borderColor??'#6485b6')+')');return '#block('+args.join(', ')+')['+styledText(p,'#strong['+text(targetText(targets.get(a.id)))+']\n\n'+children())+'] '+label(a.id)+'\n\n';}
-   case 'academicReference':{const t=targets.get(a.targetId);if(!t)throw Error('Unresolved academic reference: '+a.targetId);return wrap('link('+label(t.id)+')',text(targetText(t)));}
+   case 'academicReference':{if(a.targetDocumentId)throw Error('Cross-chapter references require manuscript publication.');const t=targets.get(a.targetId);if(!t)throw Error('Unresolved academic reference: '+a.targetId);return wrap('link('+label(t.id)+')',text(targetText(t)));}
    case 'researchCitation':if(!research.sources.has(a.sourceId))throw Error('Missing publication citation source: '+a.sourceId);return wrap('link('+citeLabel(a.sourceId)+')',text(citationText(research,a.sourceId)));
    case 'researchCatalog':return '';
    case 'officeImage':{

@@ -30,6 +30,7 @@ export function normalizeLinkedContent(node){
   if(attrs.officeStyleId==null)delete attrs.officeStyleId;
   if(attrs.officeStyles==null)delete attrs.officeStyles;
   if(attrs.officeBlockStyleId==null)delete attrs.officeBlockStyleId;
+  if(node.type==='academicReference'&&attrs.targetDocumentId==null)delete attrs.targetDocumentId;
   if(Object.keys(attrs).length)out.attrs=attrs;else delete out.attrs;
  }
  if(node.content)out.content=node.content.map(normalizeLinkedContent);

@@ -13,7 +13,8 @@ export function inspectGuestDocument(rich){
  let previousHeading=0;const doi=new Map(),isbn=new Map();
  function walk(node,path){
   const a=node.attrs??{};
-  if(node.type==='academicReference'&&!targets.has(a.targetId))report('error','missing-reference','Unresolved academic reference',path,{targetId:a.targetId});
+  if(node.type==='academicReference'&&a.targetDocumentId)report('info','chapter-reference','Cross-chapter reference: verified during manuscript publication',path,{targetId:a.targetId,targetDocumentId:a.targetDocumentId});
+  else if(node.type==='academicReference'&&!targets.has(a.targetId))report('error','missing-reference','Unresolved academic reference',path,{targetId:a.targetId});
   if(node.type==='researchCitation'){
    cited.add(a.sourceId);
    if(!research.sources.has(a.sourceId))report('error','missing-citation','Missing bibliography source',path,{sourceId:a.sourceId});

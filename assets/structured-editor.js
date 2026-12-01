@@ -12,7 +12,7 @@ import {exportMarkdown} from './markdown-export.js';
 import {safeLink,validateRich,richText} from './rich-format.js';
 import {InlineEquation,DisplayEquation,selectedEquation,createEquationDialog} from './equation-extension.js';
 import {equationSourceExport,equationInventory} from './equation-format.js';
-import {AcademicIndex,AcademicBlock,AcademicReference,createAcademicDialog,currentAcademic,currentReference} from './academic-extension.js';
+import {AcademicIndex,AcademicBlock,AcademicReference,GuestAcademicReference,createAcademicDialog,currentAcademic,currentReference} from './academic-extension.js';
 import {academicIndex,targetText} from './academic-format.js';
 import {ResearchIndex,ResearchCatalog,ResearchCitation,createResearchDialog,researchSources,selectedCitation} from './research-extension.js';
 import {createPublicationDialog} from './publication-dialog.js';
@@ -22,7 +22,7 @@ import {availableParagraphStyles,paragraphPreset,applyParagraphPreset,linkedStyl
 function officeExtensions(guest=false,layoutExtension=null){return [
    StarterKit.configure({heading:{levels:guest?[1,2,3,4,5,6]:[1,2,3]},trailingNode:false,link:{openOnClick:false,autolink:false,linkOnPaste:false,HTMLAttributes:{target:'_blank',rel:'noopener noreferrer'},isAllowedUri:(url,ctx)=>safeLink(url)&&ctx.defaultValidate(url)}}),
    TableKit.configure({table:{resizable:guest}}),
-  ...(guest?[GuestTypography,ParagraphStyle,GuestParagraph,LinkedParagraphStyles,LinkedCharacterStyle,LinkedBlockStyles]:[Typography,ParagraphStyle]),InlineEquation,DisplayEquation,AcademicBlock,AcademicReference,AcademicIndex,ResearchCatalog,ResearchCitation,ResearchIndex,...(guest?[OfficeImage,OfficePageBreak,OfficeSectionBreak,OfficeFootnote,Highlight,Subscript,Superscript,...(layoutExtension?[layoutExtension]:[])]:[])];}
+  ...(guest?[GuestTypography,ParagraphStyle,GuestParagraph,LinkedParagraphStyles,LinkedCharacterStyle,LinkedBlockStyles]:[Typography,ParagraphStyle]),InlineEquation,DisplayEquation,AcademicBlock,guest?GuestAcademicReference:AcademicReference,AcademicIndex,ResearchCatalog,ResearchCitation,ResearchIndex,...(guest?[OfficeImage,OfficePageBreak,OfficeSectionBreak,OfficeFootnote,Highlight,Subscript,Superscript,...(layoutExtension?[layoutExtension]:[])]:[])];}
 export function validateStructuredImport(rich,guest=false){
  validateRich(rich,guest);const schema=getSchema(officeExtensions(guest&&rich.version>=2));const node=schema.nodeFromJSON(rich.content);node.check();
  // Reject a payload that would lose any supplied node or mark attributes.
@@ -30,7 +30,7 @@ export function validateStructuredImport(rich,guest=false){
  if(!preserved(rich.content,node.toJSON()))throw new Error('Structured file does not round-trip through the editor schema.');
  return rich;
 }
-export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,initialRich,onPrintTitle,onEquationExport,onBibExport,onDocxExport,onTextExport,onOriginalExport,onHTMLExport,onMarkdownExport,workspaceSources=null,modern=false}){
+export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,initialRich,onPrintTitle,onEquationExport,onBibExport,onDocxExport,onTextExport,onOriginalExport,onHTMLExport,onMarkdownExport,workspaceSources=null,workspaceReferences=null,modern=false}){
  const doc=paper.ownerDocument;
  const el=(tag,text)=>{const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
  const button=(text,fn)=>{const b=el('button',text);b.type='button';b.addEventListener('click',fn);return b;};
@@ -47,7 +47,8 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
  let active=false,blocked=false,editor=null,rich=initialRich??null,composing=false,selectionControls=[],layout=initialRich?.layout??null,page={...(initialRich?.page??PAGE_DEFAULTS)};
  let workspaceRefresh=()=>{};
  const checkRich=value=>validateRich(value,modern);
- const snapshot=content=>{const normalized=modern?normalizeLinkedContent(content):content;return {...rich,...(modern?{version:rich?.version===3||normalized.attrs?.officeStyles?3:2,page:{...page}}:{}),content:normalized,...(layout?{layout}:{})};};
+ const hasExternalReference=n=>n.type==='academicReference'&&!!n.attrs?.targetDocumentId||(n.content??[]).some(hasExternalReference);
+ const snapshot=content=>{const normalized=modern?normalizeLinkedContent(content):content;return {...rich,...(modern?{version:rich?.version===3||normalized.attrs?.officeStyles||hasExternalReference(normalized)?3:2,page:{...page}}:{}),content:normalized,...(layout?{layout}:{})};};
  const noteList=el('section');noteList.className='office-footnote-list';noteList.hidden=true;noteList.setAttribute('aria-label','Document footnotes');if(modern)frame.append(noteList);
  let printSurface=null;
  function clearPrintSurface(){printSurface?.remove();printSurface=null;frame.classList.remove('office-has-print-surface');}
@@ -55,7 +56,7 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
  if(modern){window.addEventListener('beforeprint',preparePrintSurface);window.addEventListener('afterprint',clearPrintSurface);}
  const pageStatus=el('p');pageStatus.className='office-page-status';pageStatus.setAttribute('aria-live','off');
  const researchDialog=createResearchDialog(doc,panel,content=>checkRich(snapshot(content)),message=>{note.textContent=message;},onBibExport,modern?workspaceSources:null);
- const academicDialog=createAcademicDialog(doc,panel,content=>checkRich(snapshot(content)),message=>{note.textContent=message;});
+ const academicDialog=createAcademicDialog(doc,panel,content=>checkRich(snapshot(content)),message=>{note.textContent=message;},modern?workspaceReferences:null);
  const equationDialog=createEquationDialog(doc,panel,message=>{note.textContent=message;},content=>checkRich(snapshot(content)),{publishing:modern});
  const equationExport=button('Export equation sources',()=>{if(rich&&onEquationExport)onEquationExport(equationSourceExport(rich.content));});tools.append(equationExport);
  const layoutStyle=el('style');layoutStyle.dataset.officePrint='';doc.head.append(layoutStyle);
@@ -132,7 +133,7 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
  tool('Edit selected equation',e=>{const selection=selectedEquation(e);if(selection)equationDialog.open(e,selection.node.type.name,selection);return false;},{richOnly:true,can:e=>!!selectedEquation(e)});
  tool('Insert academic block',e=>{academicDialog.open(e,'block');return false;},{richOnly:true});
  tool('Edit academic block',e=>{const t=currentAcademic(e);if(t)academicDialog.open(e,'block',t);return false;},{richOnly:true,can:e=>!!currentAcademic(e)});
- tool('Insert cross-reference',e=>{academicDialog.open(e,'reference');return false;},{richOnly:true,can:e=>academicIndex(e.getJSON()).size>0});
+ tool('Insert cross-reference',e=>{academicDialog.open(e,'reference');return false;},{richOnly:true,can:e=>!!workspaceReferences||academicIndex(e.getJSON()).size>0});
  tool('Edit cross-reference',e=>{const t=currentReference(e);if(t)academicDialog.open(e,'reference',t);return false;},{richOnly:true,can:e=>!!currentReference(e)});
  tool('Research sources',e=>{researchDialog.open(e,'manage');return false;},{richOnly:true});
  tool('Insert citation',e=>{researchDialog.open(e,'cite');return false;},{richOnly:true,can:e=>researchSources(e).length>0});

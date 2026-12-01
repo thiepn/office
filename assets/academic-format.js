@@ -5,12 +5,13 @@ export const BLOCK_LIMIT=256,REFERENCE_LIMIT=1024;
 const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const labelPattern=/^[A-Za-z][A-Za-z0-9_.:-]{0,63}$/;
 export const kindName=k=>k[0].toUpperCase()+k.slice(1);
-export function validateAcademicAttrs(type,a){
+export function validateAcademicAttrs(type,a,{guestReference=false,editor=false}={}){
  if(!a||typeof a!=='object'||Array.isArray(a))throw Error('Invalid academic attributes.');
  if(type==='academicBlock'){
   if(!['id,kind,label','id,kind,label,officeBlockStyleId'].includes(Object.keys(a).sort().join(','))||(a.officeBlockStyleId!=null&&(typeof a.officeBlockStyleId!=='string'||!/^[a-z][a-z0-9-]{0,63}$/.test(a.officeBlockStyleId)))||typeof a.id!=='string'||!idPattern.test(a.id)||!ACADEMIC_KINDS.includes(a.kind)||typeof a.label!=='string'||!labelPattern.test(a.label))throw Error('Invalid academic block ID, kind or label.');
  }else if(type==='academicReference'){
-  if(Object.keys(a).join(',')!=='targetId'||typeof a.targetId!=='string'||!idPattern.test(a.targetId))throw Error('Invalid academic reference target.');
+  const keys=Object.keys(a).sort().join(','),external=keys==='targetDocumentId,targetId';
+  if((keys!=='targetId'&&!(guestReference&&external))||typeof a.targetId!=='string'||!idPattern.test(a.targetId)||external&&!(editor&&a.targetDocumentId===null)&&!(typeof a.targetDocumentId==='string'&&/^[A-Za-z0-9-]{1,80}$/.test(a.targetDocumentId)))throw Error('Invalid academic reference target.');
  }else throw Error('Unknown academic type.');
  return a;
 }
@@ -27,7 +28,7 @@ export function academicIndex(root){
    const {id,numbered}=validateEquation(n.type,n.attrs);if(numbered)equationNumber++;
    if(id!=null){if(ids.has(id))throw Error('Duplicate academic or equation ID.');ids.add(id);if(numbered)targets.set(id,{id,kind:'equation',label:'eq-'+id,number:equationNumber});}
   }else if(n.type==='academicReference'){
-   validateAcademicAttrs(n.type,n.attrs);
+   validateAcademicAttrs(n.type,n.attrs,{guestReference:true,editor:true});
    if(!['paragraph','heading'].includes(parent)||n.text!==undefined||n.content!==undefined||n.marks!==undefined||++refs>REFERENCE_LIMIT)throw Error('Invalid academic reference placement or limit.');
   }
   for(const c of n.content??[])walk(c,n.type);
@@ -36,7 +37,7 @@ export function academicIndex(root){
 }
 export function targetText(t){if(t?.kind==='equation')return 'Equation ('+t.number+')';return t?kindName(t.kind)+(t.number===null?' ['+t.label+']':' '+t.number):'[Unresolved reference]';}
 export function academicText(node,targets){
- if(node.type==='academicReference')return targetText(targets.get(node.attrs.targetId))+' {ref:'+node.attrs.targetId+'}';
+ if(node.type==='academicReference')return node.attrs.targetDocumentId?'[Chapter reference] {ref:'+node.attrs.targetDocumentId+':'+node.attrs.targetId+'}':targetText(targets.get(node.attrs.targetId))+' {ref:'+node.attrs.targetId+'}';
  if(node.type==='academicBlock')return targetText(targets.get(node.attrs.id))+' ['+node.attrs.label+']';
  return '';
 }

@@ -3,6 +3,7 @@
 import {validateManuscript} from './manuscript-model.js';
 import {validateSyncDocument} from '../sync-contract.js';
 import {validateRich} from '../rich-format.js';
+import {academicIndex} from '../academic-format.js';
 import {PAGE_DEFAULTS} from '../page-format.js';
 import {DEFAULT_LAYOUT} from '../authoring-format.js';
 import {sha256,recordFingerprint} from './legacy-bridge.js';
@@ -16,7 +17,12 @@ async function namespacedId(docId,kind,old){
 export async function exportManuscriptProject({project,records}){
  validateManuscript(project);
  if(!project.chapterIds.length||!Array.isArray(records)||records.length!==project.chapterIds.length)throw Error('Add at least one available structured chapter.');
- const content=[],sources=[],provenance=[],registry=defaultLinkedStyles(),blockIds=new Map();let first=null;
+ const content=[],sources=[],provenance=[],registry=defaultLinkedStyles(),blockIds=new Map(),chapterTargets=new Map();let first=null;
+ for(const [index,record] of records.entries()){
+  validateSyncDocument(record,true);
+  if(record.id!==project.chapterIds[index]||record.trashed||!record.rich)throw Error('Manuscript chapter is unavailable or not structured: '+project.chapterIds[index]);
+  chapterTargets.set(record.id,academicIndex(record.rich.content));
+ }
  for(const [index,record] of records.entries()){
   validateSyncDocument(record,true);
   if(record.id!==project.chapterIds[index]||record.trashed||!record.rich)throw Error('Manuscript chapter is unavailable or not structured: '+project.chapterIds[index]);
@@ -37,7 +43,12 @@ export async function exportManuscriptProject({project,records}){
      attrs.id=await mapId('target',attrs.id);
      attrs.label='ch'+(index+1)+'-'+attrs.label.slice(0,43)+'-'+attrs.id.slice(0,8);
     }else if(node.type==='displayEquation'&&attrs.id!=null)attrs.id=await mapId('target',attrs.id);
-    else if(node.type==='academicReference')attrs.targetId=await mapId('target',attrs.targetId);
+    else if(node.type==='academicReference'){
+     const targetDoc=attrs.targetDocumentId??record.id;
+     if(!chapterTargets.get(targetDoc)?.has(attrs.targetId))throw Error('Unresolved manuscript reference: '+record.title+' → '+targetDoc+' / '+attrs.targetId);
+     attrs.targetId=targetDoc===record.id?await mapId('target',attrs.targetId):await namespacedId(targetDoc,'target',attrs.targetId);
+     delete attrs.targetDocumentId;
+    }
     else if(node.type==='officeFootnote')attrs.id=await mapId('note',attrs.id);
     else if(node.type==='researchCitation')attrs.sourceId=await mapId('source',attrs.sourceId);
     if(Object.keys(attrs).length)out.attrs=attrs;else delete out.attrs;
