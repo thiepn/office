@@ -167,7 +167,7 @@ test('find and replace crosses formatting runs without changing inline objects a
   const d=await s.add('Find across formatting','',rich);s.close();return {id:d.id,note};
  });
  await page.goto('/docs/?id='+seeded.id);const editor=page.locator('.tiptap[contenteditable=true]');await expect(editor).toBeVisible();
- await page.getByText('Edit',{exact:true}).click();await page.getByRole('button',{name:'Replace text',exact:true}).click();
+ await page.locator('summary').filter({hasText:/^Edit$/}).click();await page.getByRole('button',{name:'Replace text',exact:true}).click();
  const d=page.getByRole('dialog',{name:'Find and replace'}),q=d.getByLabel('Find query');
  await q.fill('crosscross');await expect(d).toContainText('0 matches');await q.fill('cross');await expect(d).toContainText('2 matches');
  await d.getByLabel('Replacement text').fill('joined');page.once('dialog',dlg=>dlg.accept());await d.getByRole('button',{name:'Replace all matches'}).click();await expect(d).toContainText('0 matches');await d.getByRole('button',{name:'Close',exact:true}).click();
@@ -175,6 +175,6 @@ test('find and replace crosses formatting runs without changing inline objects a
  const read=()=>page.evaluate(async id=>{const {openOffice}=await import('/assets/store.js'),s=await openOffice(),r=await s.get(id);s.close();return r.rich.content.content[0].content;},seeded.id);
  const replaced=await read();expect(replaced[0].text).toBe('joined');expect(replaced[1].attrs).toEqual(seeded.note);expect(replaced[2].text).toBe('joined');expect(replaced[2].marks).toContainEqual({type:'italic'});
  await page.getByRole('button',{name:'Undo',exact:true}).click();await expect(editor.locator('strong')).toHaveText('cr');await expect(editor.locator('em')).toHaveText('cross');await expect(page.getByRole('status')).toHaveText('Saved locally');
- await page.getByText('Edit',{exact:true}).click();await page.getByRole('button',{name:'Replace text',exact:true}).click();await q.fill('cross');await d.getByLabel('Replacement text').fill('single');await d.getByRole('button',{name:'Replace next match'}).click();await expect(d).toContainText('1 match');await d.getByRole('button',{name:'Close',exact:true}).click();await expect(page.getByRole('status')).toHaveText('Saved locally');
+ await page.locator('summary').filter({hasText:/^Edit$/}).click();await page.getByRole('button',{name:'Replace text',exact:true}).click();await q.fill('cross');await d.getByLabel('Replacement text').fill('single');await d.getByRole('button',{name:'Replace next match'}).click();await expect(d).toContainText('1 match');await d.getByRole('button',{name:'Close',exact:true}).click();await expect(page.getByRole('status')).toHaveText('Saved locally');
  const single=await read();expect(single.filter(n=>n.type==='text').map(n=>n.text).join('')).toMatch(/^(singlecross|crosssingle)$/);expect(single.find(n=>n.type==='officeFootnote').attrs).toEqual(seeded.note);
 });
