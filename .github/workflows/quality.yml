@@ -66,6 +66,10 @@ jobs:
           name: office-v3-direct-pdf-evidence
           path: |
             test-results-pdf/**/v3-direct-*
+            test-results-pdf/**/v3-offline.pdf
+            test-results-pdf/**/error-context.md
+            test-results-pdf/**/test-failed-*.png
+            test-results-pdf/**/trace.zip
             assets/v3/pdf-runtime/runtime-manifest.json
           if-no-files-found: warn
           retention-days: 7

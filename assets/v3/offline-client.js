@@ -1,12 +1,12 @@
 // Guest-only opt-in offline installation. Never caches document records.
 const path='/offline-sw.js';
 const isOffice=worker=>worker&&new URL(worker.scriptURL).origin===location.origin&&new URL(worker.scriptURL).pathname===path;
-function waitForInstall(worker){
+function waitForInstall(worker,allowWaiting=false){
  return new Promise((resolve,reject)=>{
   if(!worker)return resolve();
   const finish=()=>{clearTimeout(timer);worker.removeEventListener('statechange',changed);};
   const changed=()=>{
-   if(['installed','activated'].includes(worker.state)){finish();resolve();}
+   if(worker.state==='activated'||allowWaiting&&worker.state==='installed'){finish();resolve();}
    else if(worker.state==='redundant'){finish();reject(Error('Offline preparation failed. Previous documents and releases remain unchanged.'));}
   };
   const timer=setTimeout(()=>{finish();reject(Error('Offline preparation has not completed; check the network and available storage.'));},240000);
@@ -47,7 +47,7 @@ export function mountOfflinePanel(root){
    status.textContent='Preparing and verifying the complete offline release…';
    const registration=await sw.register(path,{scope:'/',updateViaCache:'none'});
    if(!registration.installing&&!registration.waiting&&registration.active)await registration.update();
-   await waitForInstall(registration.installing??registration.waiting??registration.active);
+   await waitForInstall(registration.installing??registration.waiting??registration.active,Boolean(registration.active));
    await refresh();
   }catch(e){status.textContent=e.message;}finally{prepare.disabled=false;remove.disabled=false;}
  });

@@ -5,6 +5,14 @@ test('exact static release downloads actual PDFs and preserves source records',a
  const external=[],posts=[],errors=[];
  context.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:8011/')&&!r.url().startsWith('blob:')&&!r.url().startsWith('data:'))external.push(r.url());if(r.method()!=='GET'&&r.method()!=='HEAD')posts.push(r.method());});
  page.on('pageerror',e=>errors.push(String(e)));
+ await page.addInitScript(()=>{
+  const NativeWorker=globalThis.Worker;
+  globalThis.officeTestWorkerEvents=[];
+  globalThis.Worker=class extends NativeWorker{
+   constructor(...args){super(...args);if(String(args[0]).endsWith('/assets/v3/pdf-runtime/worker.js')){this.officeTestCompiler=true;globalThis.officeTestWorkerEvents.push('created');}}
+   terminate(){if(this.officeTestCompiler)globalThis.officeTestWorkerEvents.push('terminated');return super.terminate();}
+  };
+ });
  const home=await page.goto('/');expect(home.headers()['content-security-policy']).toContain("worker-src 'self'");expect(home.headers()['content-security-policy']).not.toContain('wasm-unsafe-eval');
  const worker=await page.request.get('/assets/v3/pdf-runtime/worker.js');expect(worker.ok()).toBeTruthy();expect(worker.headers()['content-security-policy']).toContain("'wasm-unsafe-eval'");expect(worker.headers()['content-security-policy']).toContain("worker-src 'none'");expect(worker.headers()['content-security-policy']).not.toContain("'unsafe-eval'");
  const {a,b,p,before}=await page.evaluate(async rich=>{
@@ -17,8 +25,16 @@ test('exact static release downloads actual PDFs and preserves source records',a
  await page.getByText('File',{exact:true}).click();await page.getByRole('button',{name:'Academic publication',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Academic publication'});await expect(dialog).toBeVisible();
  // Cancellation during initialization, then restart without losing edits.
- await dialog.getByRole('button',{name:'Download PDF locally',exact:true}).click();
- await dialog.getByRole('button',{name:'Cancel PDF compilation',exact:true}).click();
+ // Start and abort in a single browser task, allowing the actual worker
+ // to be created before aborting but preventing a fast worker result from
+ // winning the race between two Playwright pointer actions.
+ await dialog.evaluate(async node=>{
+  const buttons=[...node.querySelectorAll('button')],start=buttons.find(b=>b.textContent==='Download PDF locally'),cancel=buttons.find(b=>b.textContent==='Cancel PDF compilation');
+  start.click();await Promise.resolve();
+  if(!globalThis.officeTestWorkerEvents.includes('created')||cancel.disabled)throw Error('Real PDF worker was not started.');
+  cancel.click();
+ });
+ await expect.poll(()=>page.evaluate(()=>globalThis.officeTestWorkerEvents)).toEqual(['created','terminated']);
  await expect(dialog.getByText('PDF compilation cancelled. Documents are unchanged.')).toBeVisible();
  await expect(dialog.getByRole('button',{name:'Download PDF locally',exact:true})).toBeEnabled();
  const first=page.waitForEvent('download',{timeout:180000});await dialog.getByRole('button',{name:'Download PDF locally',exact:true}).click();
