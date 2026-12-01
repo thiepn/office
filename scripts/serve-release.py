@@ -2,7 +2,12 @@
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import sys
+import socket
 root = Path(sys.argv[1]).resolve(strict=True)
+# Test-only disconnect marker. All HTTP requests are refused while present.
+marker = Path(sys.argv[2]) if len(sys.argv) == 3 else None
+if marker:
+    marker.unlink(missing_ok=True)
 blocks = (root / "_headers").read_text().strip().split("\n\n")
 rules = []
 for block in blocks:
@@ -22,6 +27,21 @@ for block in blocks:
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(root), **kwargs)
+    def disconnected(self):
+        if marker is not None and marker.exists():
+            self.close_connection = True
+            try:
+                self.connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            return True
+        return False
+    def do_GET(self):
+        if not self.disconnected():
+            super().do_GET()
+    def do_HEAD(self):
+        if not self.disconnected():
+            super().do_HEAD()
     def end_headers(self):
         headers = {}
         for path, operations in rules:
