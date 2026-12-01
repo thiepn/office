@@ -20,7 +20,7 @@ const sources={
 let server;
 try{
  for(const [name,path] of Object.entries(sources))await copyFile(path,join(root,name));
- // wasm-bindgen's pinned glue calls Function("return this") for global discovery.
+ // The pinned glue's observed dynamic function body is exactly "return 0".
  // Replace only that specific import with an equivalent constant function;
  // reject all other source strings, retain the original CSP, and fail if the
  // expected upstream pattern changes. This is a feasibility-only transformation.
@@ -32,16 +32,16 @@ try{
  // guessed upstream filename. Only one Function constructor is permitted.
  const anchor='__wbg_new_no_args_cb138f77cf6151ee';
  const at=js.indexOf(anchor);
- if(at<0||js.indexOf(anchor,at+anchor.length)>=0)throw Error('Expected exactly one pinned global-discovery import.');
+ if(at<0||js.indexOf(anchor,at+anchor.length)>=0)throw Error('Expected exactly one pinned constant-function import.');
  const region=js.slice(at,at+600);
  const pattern=/new Function\(\s*(getStringFromWasm\d*\(\s*[\w$]+\s*,\s*[\w$]+\s*\))\s*\)/;
  const match=pattern.exec(region);
  if(!match)throw Error('Unexpected pinned import body: '+region.slice(0,320));
- const replacement='((code)=>{if(code.trim()!=="return this"&&code.trim()!=="return this;")throw Error("Unexpected dynamic compiler glue: "+code.slice(0,120));return function(){return globalThis;};})('+match[1]+')';
+ const replacement='((code)=>{if(code.trim()!=="return 0"&&code.trim()!=="return 0;")throw Error("Unexpected dynamic compiler glue: "+code.slice(0,120));return function(){return 0;};})('+match[1]+')';
  const offset=at+match.index;
  js=js.slice(0,offset)+replacement+js.slice(offset+match[0].length);
  await writeFile(join(root,'probe.js'),js);
- console.log('Applied one bounded compiler global-discovery shim; no unsafe-eval permission.');
+ console.log('Applied one bounded compiler constant-function shim; no unsafe-eval permission.');
  await writeFile(join(root,'index.html'),'<!doctype html><meta charset="utf-8"><title>Office PDF feasibility</title><script type="module" src="/probe.js"></script><p>Compiler fixture</p>');
  const types={'/':'text/html','/probe.js':'text/javascript','/compiler.wasm':'application/wasm','/latin.ttf':'font/ttf','/math.otf':'font/otf','/cjk.ttc':'font/collection'};
  const csp="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; font-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
