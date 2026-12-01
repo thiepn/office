@@ -35,7 +35,13 @@ test('guest editor inserts and repairs cross-chapter references; manuscript expo
  const node=editor.locator('.office-academic-reference[data-target-document-id="'+seeded.b+'"]');await expect(node).toHaveText('Chapter B · Theorem [remote]');await expect(page.getByRole('status')).toHaveText('Saved locally');await page.reload();await expect(node).toBeVisible();
  await node.click();await page.getByText('References',{exact:true}).click();await page.getByRole('button',{name:'Edit cross-reference',exact:true}).click();const edit=page.getByRole('dialog',{name:'Edit cross-reference'});
  await expect(edit.getByLabel('Reference target')).toHaveValue(seeded.b+':'+seeded.target);await expect(edit.getByLabel('Reference target').locator('option').filter({hasText:'Chapter B — theorem · remote'})).toHaveCount(1);
- await expect(edit.getByRole('link',{name:'Open target chapter'})).toHaveAttribute('href','/docs/?id='+encodeURIComponent(seeded.b)+'&target='+encodeURIComponent(seeded.target));
+ const openTarget=edit.getByRole('link',{name:'Open target chapter'});
+ await expect(openTarget).toHaveAttribute('href','/docs/?id='+encodeURIComponent(seeded.b)+'&target='+encodeURIComponent(seeded.target));
+ // Exercise navigation itself, not only the constructed URL.
+ const targetOpened=page.waitForEvent('popup');await openTarget.click();const targetPage=await targetOpened;
+ await expect(targetPage.locator('.tiptap[contenteditable=true]')).toBeVisible();
+ await expect.poll(()=>targetPage.evaluate(()=>{const n=window.getSelection()?.anchorNode;return (n?.nodeType===1?n:n?.parentElement)?.closest('[data-academic-id]')?.getAttribute('data-academic-id')??null;})).toBe(seeded.target);
+ await targetPage.close();await page.bringToFront();
  // Repair to the local target and back. The target UUID is identical, but the
  // chapter identity must be removed/reapplied instead of conflated.
  await edit.getByLabel('Reference target').selectOption(seeded.target);await edit.getByRole('button',{name:'Apply academic structure'}).click();
@@ -46,14 +52,18 @@ test('guest editor inserts and repairs cross-chapter references; manuscript expo
  const result=await page.evaluate(async seed=>{
   const {openOffice}=await import('/assets/store.js'),{openV3Database}=await import('/assets/v3/database.js'),{createWorkspaceArchive,parseWorkspaceArchive}=await import('/assets/v3/workspace-archive.js'),{exportManuscriptProject}=await import('/assets/v3/manuscript-export.js');
   const s=await openOffice(),saved=await s.get(seed.a),b=await s.get(seed.b),ref=saved.rich.content.content[0].content.find(n=>n.type==='academicReference');
-  const original=JSON.stringify(saved),before=await exportManuscriptProject(await s.snapshotProject(seed.p));
+  const {recordFingerprint}=await import('/assets/v3/legacy-bridge.js');
+  const before=await exportManuscriptProject(await s.snapshotProject(seed.p));
   const archive=await createWorkspaceArchive(await s.snapshotWorkspace());s.close();
   const target=await openV3Database('chapter-refs-'+crypto.randomUUID());await target.restoreWorkspace(await parseWorkspaceArchive(archive));const restored=await target.get(seed.a);
   const old=await target.snapshotProject(seed.p);await target.saveProject(seed.p,old.project.revision,{chapterIds:[seed.b,seed.a]});const moved=await exportManuscriptProject(await target.snapshotProject(seed.p));
   const reordered=await target.snapshotProject(seed.p);await target.saveProject(seed.p,reordered.project.revision,{chapterIds:[seed.a]});let rejected=false;try{await exportManuscriptProject(await target.snapshotProject(seed.p));}catch(e){rejected=/Unresolved manuscript reference/.test(e.message);}
-  target.close();return {version:saved.rich.version,attrs:ref.attrs,unchanged:JSON.stringify(b)===seed.bBefore,archiveExact:JSON.stringify(restored)===original,before:before.source,moved:moved.source,rejected};
+  target.close();return {version:saved.rich.version,attrs:ref.attrs,unchanged:JSON.stringify(b)===seed.bBefore,saved,restored,archiveExact:await recordFingerprint(restored)===await recordFingerprint(saved),before:before.source,moved:moved.source,rejected};
  },seeded);
- expect(result.version).toBe(3);expect(result.attrs).toEqual({targetId:seeded.target,targetDocumentId:seeded.b});expect(result.unchanged).toBe(true);expect(result.archiveExact).toBe(true);
+ expect(result.version).toBe(3);expect(result.attrs).toEqual({targetId:seeded.target,targetDocumentId:seeded.b});expect(result.unchanged).toBe(true);
+ // Native ZIP uses canonicalJSON (sorted object keys). Object insertion order
+ // is not a document field; retain full deep equality plus canonical digest.
+ expect(result.restored).toEqual(result.saved);expect(result.archiveExact).toBe(true);
  expect(result.before).toMatch(/#text\("Reference from local "\)#link\(<office-[0-9a-f-]+>\)\[#text\("Theorem 2"\)\]/);
  expect(result.moved).toMatch(/#text\("Reference from local "\)#link\(<office-[0-9a-f-]+>\)\[#text\("Theorem 1"\)\]/);expect(result.rejected).toBe(true);
  await page.screenshot({path:info.outputPath('v2-cross-chapter-reference.png')});
