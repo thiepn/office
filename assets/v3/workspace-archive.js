@@ -4,6 +4,7 @@ import {zipStore,readWordPackage} from '../word-format.js';
 import {sha256,canonicalJSON,verifyLegacyAsset} from './legacy-bridge.js';
 import {recoverPersistedRecord} from './native-document.js';
 import {verifyDraftRow} from './drafts.js';
+import {validateRetainedIndex,recoverRetainedSnapshot} from './revision-history.js';
 import {validateSyncDocument,documentId} from '../sync-contract.js';
 export const ARCHIVE_MAX=96000000;
 const limits={max:ARCHIVE_MAX,expanded:ARCHIVE_MAX,maxEntries:12000};
@@ -31,9 +32,13 @@ export async function validateWorkspaceSnapshot(snapshot){
  for(const row of maps.documents.values())validateSyncDocument(row,true);
  for(const d of maps.v3Documents.values()){
   const r=maps.v3Revisions.get(d.id);
-  if(!exact(r,['id','history'])||!Array.isArray(d.assetRefs)||d.assetRefs.length>8000)throw Error('Incomplete native document bundle.');
+  if(!exact(r,Object.hasOwn(r??{},'retained')?['id','history','retained']:['id','history'])||!Array.isArray(d.assetRefs)||d.assetRefs.length>8000)throw Error('Incomplete native document bundle.');
   const assets=d.assetRefs.map(h=>maps.v3Assets.get(h));if(assets.some(a=>!a))throw Error('Missing native image asset.');
   await recoverPersistedRecord({document:d,revisions:r.history,assets});
+  for(const snapshot of validateRetainedIndex(r,d)){
+   const bytes=snapshot.assetRefs.map(h=>maps.v3Assets.get(h));if(bytes.some(a=>!a))throw Error('Missing retained revision asset.');
+   await recoverRetainedSnapshot(snapshot,bytes);
+  }
  }
  for(const id of maps.v3Revisions.keys())if(!maps.v3Documents.has(id))throw Error('Unattached revision bundle.');
  for(const d of maps.v3Drafts.values())await verifyDraftRow(d);

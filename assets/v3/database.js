@@ -6,6 +6,7 @@ import {create,revise,Conflict} from '../model.js';
 import {validateSyncDocument,documentId} from '../sync-contract.js';
 import {makeDraftRow,verifyDraftRow} from './drafts.js';
 import {ARCHIVE_STORES,validateWorkspaceSnapshot} from './workspace-archive.js';
+import {extendRetainedHistory,validateRetainedIndex,recoverRetainedSnapshot} from './revision-history.js';
 export const V3_DB_VERSION=2;
 export const V3_STORES=Object.freeze({
  v3Documents:'id',v3Assets:'id',v3Revisions:'id',v3Projects:'id',v3Sources:'id',
@@ -49,7 +50,7 @@ async function readBundleIn(tx,document){
  if(assets.some(a=>!a))throw Error('Missing asset bytes.');
  return {document,revisions:row.history,assets};
 }
-async function putBundle(tx,bundle){
+async function putBundle(tx,bundle,retained){
  const assets=tx.objectStore('v3Assets');
  for(const asset of bundle.assets){
   const found=await request(assets.get(asset.id));
@@ -58,7 +59,7 @@ async function putBundle(tx,bundle){
   }else await request(assets.add(asset));
  }
  await request(tx.objectStore('v3Documents').put(bundle.document));
- await request(tx.objectStore('v3Revisions').put({id:bundle.document.id,history:bundle.revisions}));
+ await request(tx.objectStore('v3Revisions').put({id:bundle.document.id,history:bundle.revisions,...(retained?{retained}:{})}));
 }
 export class V3MigrationStore{
  constructor(db){this.db=db;}
@@ -75,7 +76,7 @@ export class V3MigrationStore{
  async state(id){
   const result=await read(this.db,['documents','v3Documents','v3Revisions','v3Assets'],async tx=>{
    const native=await request(tx.objectStore('v3Documents').get(id));
-   if(native)return {native,bundle:await readBundleIn(tx,native),legacy:null};
+   if(native){const revisionRow=await request(tx.objectStore('v3Revisions').get(id));if(!revisionRow)throw Error('Missing revision bundle.');validateRetainedIndex(revisionRow,native);return {native,bundle:await readBundleIn(tx,native),revisionRow,legacy:null};}
    return {native:null,bundle:null,legacy:(await request(tx.objectStore('documents').get(id)))??null};
   });
   const record=result.bundle?await recoverPersistedRecord(result.bundle):result.legacy;
@@ -90,8 +91,8 @@ export class V3MigrationStore{
   });
   const rows=[];for(const id of keys){const record=await this.get(id);if(record)rows.push(record);}return rows;
  }
- async add(title,body,rich){
-  const record=create(crypto.randomUUID(),title,body,new Date().toISOString(),rich,true),bundle=await packNativeRecord(record);
+ async add(title,body,rich,profile=null){
+  const record=create(crypto.randomUUID(),title,body,new Date().toISOString(),rich,true),bundle=await packNativeRecord(record,profile);
   await write(this.db,allStores,async tx=>{
    if(await request(tx.objectStore('documents').getKey(record.id))!==undefined||await request(tx.objectStore('v3Documents').getKey(record.id))!==undefined)throw Error('Document ID collision.');
    await putBundle(tx,bundle);
@@ -105,20 +106,40 @@ export class V3MigrationStore{
   if(next===state.record)return next;
   const previous=state.native?.encoding==='office-native-3'?state.native:null;
   const bundle=await packNativeRecord(next,previous);
+  const extended=await extendRetainedHistory(state.record,previous,state.revisionRow?.retained??[]);
+  const allAssets=[...new Map([...bundle.assets,...extended.assets].map(a=>[a.id,a])).values()];
   await write(this.db,allStores,async tx=>{
    const current=await request(tx.objectStore('v3Documents').get(id));
    if(state.native){
     if(!current||canonicalJSON(current)!==canonicalJSON(state.native))throw new Conflict();
     const revisions=await request(tx.objectStore('v3Revisions').get(id));
-    if(!revisions||canonicalJSON(revisions.history)!==canonicalJSON(state.bundle.revisions))throw new Conflict();
+    if(!revisions||canonicalJSON(revisions)!==canonicalJSON(state.revisionRow))throw new Conflict();
    }else{
     const original=await request(tx.objectStore('documents').get(id));
     if(current||!original||canonicalJSON(original)!==canonicalJSON(state.legacy))throw new Conflict();
     await request(tx.objectStore('v3MigrationJournal').put({id,sourceRevision:state.legacy.revision,state:'native-committed',originalProtected:true}));
    }
-   await putBundle(tx,bundle);
+   await putBundle(tx,{...bundle,assets:allAssets},extended.retained);
   });
   return next;
+ }
+ async listRevisions(id){
+  const state=await this.state(id);if(!state.record)throw Error('Document not found.');
+  const rows=new Map(state.record.history.map(r=>[r.revision,{revision:r.revision,title:r.title,updatedAt:r.updatedAt}]));
+  for(const d of state.revisionRow?.retained??[])rows.set(d.revision,{revision:d.revision,title:d.title,updatedAt:d.updatedAt});
+  return [...rows.values()].sort((a,b)=>b.revision-a.revision);
+ }
+ async recoverRevisionAsCopy(id,revision){
+  const state=await this.state(id);if(!state.record)throw Error('Document not found.');
+  const snapshot=state.revisionRow?.retained?.find(d=>d.revision===revision);
+  let row,profile=null;
+  if(snapshot){
+   const assets=await read(this.db,['v3Assets'],tx=>Promise.all(snapshot.assetRefs.map(h=>request(tx.objectStore('v3Assets').get(h)))));
+   if(assets.some(a=>!a))throw Error('Missing retained revision asset.');
+   row=await recoverRetainedSnapshot(snapshot,assets);profile=snapshot;
+  }else row=state.record.history.find(r=>r.revision===revision);
+  if(!row)throw Error('Revision no longer available.');
+  return this.add((row.title.slice(0,90)+' (revision '+revision+')').slice(0,120),row.body,row.rich,profile);
  }
  async restore(records){
   if(!Array.isArray(records)||records.length>500)throw Error('Invalid workspace backup.');
