@@ -37,7 +37,7 @@ try{
  const pattern=/new Function\(\s*(getStringFromWasm\d*\(\s*[\w$]+\s*,\s*[\w$]+\s*\))\s*\)/;
  const match=pattern.exec(region);
  if(!match)throw Error('Unexpected pinned import body: '+region.slice(0,320));
- const replacement='((code)=>{const s=code.trim();if(s==="return 0"||s==="return 0;")return function(){return 0;};if(s==="return true"||s==="return true;")return function(){return true;};throw Error("Unexpected dynamic compiler glue: "+code.slice(0,120));})('+match[1]+')';
+ const replacement="((code)=>{const s=code.trim();if(s===\"return 0\"||s===\"return 0;\")return function(){return 0;};if(s===\"return true\"||s===\"return true;\")return function(){return true;};if(s===\"throw new Error('Dummy AccessModel, please initialize compiler with withAccessModel()')\"||s===\"throw new Error('Dummy AccessModel, please initialize compiler with withAccessModel()');\")return function(){throw Error(\"Dummy AccessModel invoked; local access model must be configured.\");};throw Error(\"Unexpected dynamic compiler glue: \"+code.slice(0,200));})("+match[1]+')';
  const offset=at+match.index;
  js=js.slice(0,offset)+replacement+js.slice(offset+match[0].length);
  // A second pinned import was observed invoking Function with arguments.
