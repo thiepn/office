@@ -52,6 +52,19 @@ try{
  const compilerNoticePath=join(out,'license-typst-compiler.txt');
  const compilerNotice=Buffer.concat([await readFile(compilerNoticePath),Buffer.from('\n\nSource-derived dependency notice: option-ext 0.2.0 (MPL-2.0). The complete unmodified published crate source, including its license, is distributed with this executable as '+optionExtName+'. SHA-256: '+optionExtHash+'. The same version is available at https://docs.rs/crate/option-ext/0.2.0/source/. This source is provided under the MPL-2.0. Other embedded dependency notices remain subject to the source-license audit.\n')]);
  await writeFile(compilerNoticePath,compilerNotice);licenses['license-typst-compiler.txt']=meta(compilerNotice);
+ // Preserve exact published sources for the three crates lacking separate
+ // license files and both krilla crates whose NOTICE identifies MPL-derived code.
+ const additionalSources=[["fxhash","0.2.1","c31b6d751ae2c7f11320402d34e41349dd1016f8d5d45e48c4312bc8625af50c"],["glidesort","0.1.2","f2e102e6eb644d3e0b186fc161e4460417880a0a0b87d235f2e5b8fb30f2e9e0"],["seahash","4.1.0","1c107b6f4780854c8b126e228ea8869f4d7b71260f962fefb57b996b8959ba6b"],["krilla","0.6.0","a0ddfec86fec13d068075e14f22a7e217c281f3ed69ddcb427bf3f5d504fd674"],["krilla-svg","0.3.0","f485e1a850201a01dcd8d73e7cf09f2cd4c4cc85c2cd296359094d49336d8ef7"]];
+ for(const [name,version,expected] of additionalSources){
+  const filename='source-'+name+'-'+version+'.crate';
+  const response=await fetch('https://static.crates.io/crates/'+name+'/'+name+'-'+version+'.crate',{redirect:'error',signal:AbortSignal.timeout(30000)});
+  if(!response.ok)throw Error('Required compiler source unavailable: '+name);
+  const bytes=Buffer.from(await response.arrayBuffer());
+  if(!bytes.length||bytes.length>25*1024*1024||digest(bytes)!==expected)throw Error('Unqualified compiler source archive: '+name);
+  await writeFile(join(out,filename),bytes,{flag:'wx'});licenses[filename]=meta(bytes);
+ }
+ const supplemental=Buffer.from('\nAdditional source-form material: '+additionalSources.map(([name,version,sha])=>'source-'+name+'-'+version+'.crate (SHA-256 '+sha+')').join('; ')+'. The krilla family upstream NOTICE describes code adapted from MPL-licensed resvg. The original corresponding published crate sources are provided without Office modifications; the MPL-2.0 text is in the option-ext archive and the Rust dependency notice bundle. Review of the exact adapted files and all missing upstream attributions remains necessary. The source archives do not establish binary linkage.\n');
+ const combinedNotice=Buffer.concat([await readFile(compilerNoticePath),supplemental]);await writeFile(compilerNoticePath,combinedNotice);licenses['license-typst-compiler.txt']=meta(combinedNotice);
  const noticeDir=process.env.OFFICE_COMPILER_NOTICE_DIR;
  if(!noticeDir)throw Error('Set OFFICE_COMPILER_NOTICE_DIR to the pinned source-derived inventory directory.');
  const noticeBundleName='license-rust-dependencies.txt';

@@ -14,8 +14,9 @@ export function mountManuscriptPanel({root,store,download,documentURL}){
  const compilerNotices=el('a','Compiler notices and MPL source');compilerNotices.href='/assets/v3/pdf-runtime/license-typst-compiler.txt';compilerNotices.target='_blank';compilerNotices.rel='noopener noreferrer';
  const compilerSource=el('a','Download option-ext 0.2.0 source');compilerSource.href='/assets/v3/pdf-runtime/source-option-ext-0.2.0.crate';compilerSource.download='option-ext-0.2.0.crate';
  const rustNotices=el('a','Embedded dependency notices');rustNotices.href='/assets/v3/pdf-runtime/license-rust-dependencies.txt';rustNotices.target='_blank';rustNotices.rel='noopener noreferrer';
+ const sources=el('details');sources.append(el('summary','Additional locked compiler sources'));for(const filename of ["source-fxhash-0.2.1.crate","source-glidesort-0.1.2.crate","source-seahash-4.1.0.crate","source-krilla-0.6.0.crate","source-krilla-svg-0.3.0.crate"]){const a=el('a',filename.replace(/^source-/,'').replace(/\.crate$/,' source'));a.href='/assets/v3/pdf-runtime/'+filename;a.download=filename.slice(7);const item=el('p');item.append(a);sources.append(item);}
  const licensing=el('p');licensing.append(rustNotices,el('span',' · '),compilerNotices,el('span',' · '),compilerSource);
- panel.append(el('p','Arrange existing structured documents into an ordered manuscript. Export a reproducible Typst project with a single bibliography and exact source-revision manifest.'),licensing,createRow,status,list);root.append(panel);
+ panel.append(el('p','Arrange existing structured documents into an ordered manuscript. Export a reproducible Typst project with a single bibliography and exact source-revision manifest.'),licensing,sources,createRow,status,list);root.append(panel);
  async function refresh(knownRows){
   const seq=++request;if(!panel.open)return;
   try{

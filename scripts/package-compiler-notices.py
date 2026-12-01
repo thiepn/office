@@ -13,7 +13,7 @@ def bundle(root):
         raise ValueError("Source dependency graph differs from audited baseline")
     records = {}
     for package in inventory["packages"]:
-        for record in package["notices"]:
+        for record in package["notices"] + package.get("supplementalEvidence", []):
             checksum = record["sha256"]
             if not re.fullmatch("[a-f0-9]{64}", checksum):
                 raise ValueError("Invalid notice digest")

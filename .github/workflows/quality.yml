@@ -39,7 +39,7 @@ jobs:
         with:
           name: office-v3-compiler-redistribution-evidence
           path: |
-            /tmp/office-static/assets/v3/pdf-runtime/source-option-ext-0.2.0.crate
+            /tmp/office-static/assets/v3/pdf-runtime/source-*.crate
             /tmp/office-static/assets/v3/pdf-runtime/license-rust-dependencies.txt
             /tmp/office-static/assets/v3/pdf-runtime/license-typst-compiler.txt
             /tmp/office-static/assets/v3/pdf-runtime/runtime-manifest.json

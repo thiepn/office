@@ -23,12 +23,24 @@ with tarfile.open(source, "r:gz") as archive:
     assert b"Mozilla Public License" in license and b"2.0" in license
     assert b"option-ext" in read("Cargo.toml")
     assert read("src/lib.rs").strip()
+additional = [["fxhash","0.2.1","c31b6d751ae2c7f11320402d34e41349dd1016f8d5d45e48c4312bc8625af50c"],["glidesort","0.1.2","f2e102e6eb644d3e0b186fc161e4460417880a0a0b87d235f2e5b8fb30f2e9e0"],["seahash","4.1.0","1c107b6f4780854c8b126e228ea8869f4d7b71260f962fefb57b996b8959ba6b"],["krilla","0.6.0","a0ddfec86fec13d068075e14f22a7e217c281f3ed69ddcb427bf3f5d504fd674"],["krilla-svg","0.3.0","f485e1a850201a01dcd8d73e7cf09f2cd4c4cc85c2cd296359094d49336d8ef7"]]
+for crate, version, expected in additional:
+    archive_name = f"source-{crate}-{version}.crate"
+    check(runtime / archive_name, expected)
+    with tarfile.open(runtime / archive_name, "r:gz") as archive:
+        members = archive.getmembers()
+        assert 0 < len(members) < 20000 and all(m.isfile() or m.isdir() for m in members)
+        prefix = f"{crate}-{version}/"
+        assert all(m.name.startswith(prefix) and ".." not in pathlib.PurePosixPath(m.name).parts for m in members)
+        assert any(m.name.endswith("/Cargo.toml") for m in members)
+        assert any(m.isfile() and m.name.endswith(".rs") for m in members)
 notice = check(runtime / "license-typst-compiler.txt")
+assert all(f"source-{crate}-{version}.crate".encode() in notice for crate,version,_ in additional)
 assert name.encode() in notice and b"MPL-2.0" in notice
 bundle = check(runtime / "license-rust-dependencies.txt")
 inventory = json.loads((inventory_dir / "inventory.json").read_text())
 for package in inventory["packages"]:
-    for entry in package["notices"]:
+    for entry in package["notices"] + package.get("supplementalEvidence", []):
         checksum = entry["sha256"]
         data = (inventory_dir / "notices" / (checksum + ".txt")).read_bytes()
         assert hashlib.sha256(data).hexdigest() == checksum

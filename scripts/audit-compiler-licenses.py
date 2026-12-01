@@ -132,14 +132,40 @@ def collect(meta, source, out):
                 if not target.exists():
                     target.write_bytes(data)
                 records.append({"name": name, "sha256": digest, "bytes": len(data), "upstream": provenance})
+        # Published declarations and in-file license headers are useful exact
+        # evidence, but are not automatically treated as complete notice texts.
+        supplemental = []
+        if not records and (p["name"], p["version"]) in {("fxhash", "0.2.1"), ("glidesort", "0.1.2"), ("seahash", "4.1.0")}:
+            for rel in ("Cargo.toml.orig", "Cargo.toml", "README.md", "README", "lib.rs", "src/lib.rs"):
+                f = base / rel
+                if not f.is_file():
+                    continue
+                raw = f.read_bytes()
+                if len(raw) > 2_000_000:
+                    raise ValueError("Oversized source evidence")
+                # Preserve published metadata/readme bytes; for source code retain
+                # only the original leading header lines. No invented attribution.
+                if rel.endswith(".rs"):
+                    raw = b"".join(raw.splitlines(keepends=True)[:32])
+                if not re.search(rb"licen[cs]e|copyright|SPDX", raw, re.I):
+                    continue
+                checksum = sha(raw)
+                target = notices / (checksum + ".txt")
+                if not target.exists():
+                    target.write_bytes(raw)
+                supplemental.append({"name": rel, "sha256": checksum, "bytes": len(raw), "scope": "Published declaration/header; not complete original notice"})
         item = {"name": p["name"], "version": p["version"], "source": p.get("source"),
                 "repository": p.get("repository"), "license": p.get("license"),
                 "features": sorted(nodes[ident]["features"]), "notices": records}
         entries.append(item)
+        if supplemental:
+            item['supplementalEvidence'] = supplemental
         if recovery:
             item["noticeRecovery"] = recovery
         if not item["license"] or not records:
             review.append({"name": p["name"], "version": p["version"], "reason": "Missing license expression or packaged notice" + ("; " + recovery if recovery else "")})
+        elif p["name"] in ("krilla", "krilla-svg") and p["version"] in ("0.6.0", "0.3.0"):
+            review.append({"name": p["name"], "version": p["version"], "reason": "Upstream NOTICE identifies resvg-derived MPL-covered code; exact source and applicability review required"})
         elif any("upstream" in record for record in records):
             review.append({"name": p["name"], "version": p["version"], "reason": "Exact published VCS notice candidates recovered; verify applicability: " + item["license"]})
         elif re.search(r"GPL|MPL|EUPL|CDDL|AGPL|LGPL|LicenseRef|BUSL|SSPL", item["license"], re.I):
