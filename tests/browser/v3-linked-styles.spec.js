@@ -91,3 +91,15 @@ test('linked Word table styles roundtrip identity and resolved appearance withou
  });expect(result.unchanged).toBe(true);expect(result.version).toBe(3);expect(result.properties).toEqual({font:'sans',sizePt:12,color:'#302010',background:'#f0d9b5',borderColor:'#6e5430',borderWidthPt:1,cellPaddingPt:6});expect(result.tables).toEqual(result.expected);
  const {writeFile}=await import('node:fs/promises');await writeFile(info.outputPath('v2-linked-table-style.docx'),Buffer.from(result.bytes));
 });
+
+test('Word linked paragraph and character styles retain names, geometry, overrides and editable links',async({page},info)=>{
+ await page.goto('/');const result=await page.evaluate(async()=>{
+  const {exportWord,importWord}=await import('/assets/word-format.js'),{defaultLinkedStyles,paragraphPreset,characterPreset}=await import('/assets/v3/paragraph-presets.js'),{PAGE_DEFAULTS}=await import('/assets/page-format.js'),{validateStructuredImport}=await import('/assets/structured-bundle.js');
+  const registry=defaultLinkedStyles(),preset=paragraphPreset('heading-1',registry);
+  registry.styles.find(s=>s.id==='emphasis').properties={italic:true,bold:true,color:'#123456'};
+  const r={version:3,originalMarkdown:'',layout:{paper:'A4',orientation:'portrait',margin:20},page:{...PAGE_DEFAULTS},content:{type:'doc',attrs:{officeStyles:registry},content:[{type:'heading',attrs:{level:1,officeStyleId:'heading-1',...preset.attrs,officeAfter:18},content:[{type:'text',text:'Heading ',marks:[{type:'bold'},{type:'typography',attrs:preset.typography}]},{type:'text',text:'override',marks:[{type:'typography',attrs:{font:'sans',size:15,color:'#654321'}},{type:'officeCharacterStyle',attrs:{id:'emphasis'}}]}]}]}};
+  const before=JSON.stringify(r),bytes=exportWord(r),back=await importWord(bytes);validateStructuredImport(back,true);const p=back.content.content[0];
+  return {unchanged:JSON.stringify(r)===before,version:back.version,attrs:p.attrs,expected:r.content.content[0].attrs,first:p.content[0],second:p.content[1],preset:paragraphPreset('heading-1',back.content.attrs.officeStyles),originalPreset:preset,character:characterPreset('emphasis',back.content.attrs.officeStyles),bytes:Array.from(bytes)};
+ });expect(result.unchanged).toBe(true);expect(result.version).toBe(3);expect(result.attrs).toEqual(result.expected);expect(result.preset).toEqual(result.originalPreset);expect(result.character).toEqual({italic:true,bold:true,color:'#123456'});expect(result.first.text).toBe('Heading ');expect(result.first.marks).toContainEqual({type:'bold'});expect(result.second.text).toBe('override');expect(result.second.marks).toContainEqual({type:'typography',attrs:{font:'sans',size:15,color:'#654321'}});expect(result.second.marks).toContainEqual({type:'officeCharacterStyle',attrs:{id:'emphasis'}});expect(result.second.marks.some(m=>['italic','bold'].includes(m.type))).toBe(false);
+ const {writeFile}=await import('node:fs/promises');await writeFile(info.outputPath('v2-linked-text-styles.docx'),Buffer.from(result.bytes));
+});
