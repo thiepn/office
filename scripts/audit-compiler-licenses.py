@@ -14,9 +14,18 @@ def upstream_notices(package, base):
     """Recover missing crate notices from exact public VCS objects; no checkout.
     Recovered notices remain candidates for manual applicability review.
     """
-    repo = package.get("repository") or ""
-    if not re.fullmatch(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo.rstrip("/")):
-        return [], "No approved public GitHub repository"
+    repo = (package.get("repository") or "").rstrip("/")
+    # Cargo metadata sometimes points at a workspace subdirectory on GitHub.
+    # The crate's published VCS metadata, not the floating URL, selects the revision.
+    if package["name"] == "zune-core" and package["version"] == "0.4.12" and not repo:
+        repo = "https://github.com/etemesi254/zune-image"
+    match = re.fullmatch(r"(https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(?:/tree/[^/]+(?:/[^?#]*)?)?", repo)
+    if match:
+        repo = match.group(1).removesuffix(".git")
+    elif repo == "https://gitlab.redox-os.org/redox-os/seahash":
+        pass
+    else:
+        return [], "No approved public source repository"
     try:
         info = json.loads((base / ".cargo_vcs_info.json").read_text())
         git = info["git"]
@@ -38,7 +47,9 @@ def upstream_notices(package, base):
             if run("rev-parse", "FETCH_HEAD").decode().strip() != revision:
                 raise ValueError("Unexpected fetched revision")
             candidates = []
-            for folder in dict.fromkeys([subpath, ""]):
+            parents = list(pathlib.PurePosixPath(subpath).parents) if subpath else []
+            folders = [subpath, *[str(p) for p in parents if str(p) != "."], ""]
+            for folder in dict.fromkeys(folders):
                 tree = revision + (":" + folder if folder else "")
                 for entry in run("ls-tree", "-z", tree).split(b"\0"):
                     if not entry:

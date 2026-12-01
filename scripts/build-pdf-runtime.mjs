@@ -52,6 +52,11 @@ try{
  const compilerNoticePath=join(out,'license-typst-compiler.txt');
  const compilerNotice=Buffer.concat([await readFile(compilerNoticePath),Buffer.from('\n\nSource-derived dependency notice: option-ext 0.2.0 (MPL-2.0). The complete unmodified published crate source, including its license, is distributed with this executable as '+optionExtName+'. SHA-256: '+optionExtHash+'. The same version is available at https://docs.rs/crate/option-ext/0.2.0/source/. This source is provided under the MPL-2.0. Other embedded dependency notices remain subject to the source-license audit.\n')]);
  await writeFile(compilerNoticePath,compilerNotice);licenses['license-typst-compiler.txt']=meta(compilerNotice);
+ const noticeDir=process.env.OFFICE_COMPILER_NOTICE_DIR;
+ if(!noticeDir)throw Error('Set OFFICE_COMPILER_NOTICE_DIR to the pinned source-derived inventory directory.');
+ const noticeBundleName='license-rust-dependencies.txt';
+ execFileSync('python3',[join(root,'scripts/package-compiler-notices.py'),noticeDir,join(out,noticeBundleName)],{stdio:'inherit'});
+ const noticeBundle=await readFile(join(out,noticeBundleName));licenses[noticeBundleName]=meta(noticeBundle);
  const built=await build({entryPoints:[join(root,'assets/v3/pdf-worker.js')],bundle:true,format:'esm',platform:'browser',target:'es2022',write:false,outfile:join(out,'worker.js'),nodePaths:[nodeModules],define:{__OFFICE_PDF_ASSETS__:JSON.stringify(assets)}});
  if(built.outputFiles.length!==1)throw Error('Unexpected compiler worker bundle.');
  const worker=Buffer.from(patchTypstGlue(built.outputFiles[0].text));await writeFile(join(out,'worker.js'),worker,{flag:'wx'});

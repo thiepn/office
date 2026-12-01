@@ -17,6 +17,15 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: node tests/verify-hub-adapter.mjs
       - run: npm run build
+      - name: Collect locked source-derived redistribution notices (no compiler build)
+        run: |
+          git clone --no-checkout https://github.com/Myriad-Dreamin/typst.ts.git "$RUNNER_TEMP/office-compiler-source"
+          git -C "$RUNNER_TEMP/office-compiler-source" checkout --detach 0501ced21131dccc68d12c5602cdb20909a52541
+          test "$(git -C "$RUNNER_TEMP/office-compiler-source" rev-parse HEAD)" = 0501ced21131dccc68d12c5602cdb20909a52541
+          echo "4fc60dd9870345092d77720da8d1b767d1370e9c180771e46de30c02004dcd46  $RUNNER_TEMP/office-compiler-source/Cargo.lock" | sha256sum --check
+          cargo metadata --manifest-path "$RUNNER_TEMP/office-compiler-source/packages/compiler/Cargo.toml" --locked --format-version 1 --filter-platform wasm32-unknown-unknown --no-default-features --features web,misc > "$RUNNER_TEMP/office-compiler-metadata.json"
+          python3 scripts/audit-compiler-licenses.py "$RUNNER_TEMP/office-compiler-metadata.json" "$RUNNER_TEMP/office-compiler-source" "$RUNNER_TEMP/office-compiler-license-inventory"
+          echo "OFFICE_COMPILER_NOTICE_DIR=$RUNNER_TEMP/office-compiler-license-inventory" >> "$GITHUB_ENV"
       - name: Install qualified free compiler and fonts
         run: |
           npm ci --prefix compiler --ignore-scripts --no-audit --no-fund
@@ -24,6 +33,19 @@ jobs:
           sudo apt-get install -y --no-install-recommends fonts-dejavu-core=2.37-8build1 fonts-dejavu-extra=2.37-8build1 fonts-lmodern=2.005-1build1 fonts-noto-cjk=1:20240730+repack1-1build1 fontconfig
           npm run build:pdf
       - run: node scripts/prepare-release.mjs /tmp/office-static "$GITHUB_SHA"
+      - name: Independently inspect packaged compiler source and notices
+        run: python3 tests/verify-compiler-redistribution.py /tmp/office-static/assets/v3/pdf-runtime "$OFFICE_COMPILER_NOTICE_DIR"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: office-v3-compiler-redistribution-evidence
+          path: |
+            /tmp/office-static/assets/v3/pdf-runtime/source-option-ext-0.2.0.crate
+            /tmp/office-static/assets/v3/pdf-runtime/license-rust-dependencies.txt
+            /tmp/office-static/assets/v3/pdf-runtime/license-typst-compiler.txt
+            /tmp/office-static/assets/v3/pdf-runtime/runtime-manifest.json
+            /tmp/office-static/release.json
+          if-no-files-found: error
+          retention-days: 7
       - run: npx playwright install --with-deps chromium firefox webkit
       - name: Test actual release PDF worker and downloads
         run: OFFICE_STATIC_ROOT=/tmp/office-static npx playwright test --config=playwright.pdf.config.js

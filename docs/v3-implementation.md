@@ -101,3 +101,6 @@ No V3 release qualification until complete agreed P0/P1 implementation, includin
 
 ## Measured reference-line pagination increment
 - Paragraphs with supported inline text and note atoms now feed measured note heights into the shared line-fragment planner. Oversized notes use measured display-only continuation slices preserving Unicode code points; fallback blocks remain atomic if line measurement is ambiguous. Explicit page caps and overflow diagnostics remain. Mixed-section gap/header/footer geometry uses each section's own width and margins. Browser print remains a separate end-note projection. New adapter unit coverage; actual browser/continuation qualification pending.
+
+## Embedded notice distribution
+- Artifact 15490230686 at d392e84 was downloaded; ZIP SHA-256 ffae1e474fc538bc024a4a68a4d1b2787834912632138d36b1a7928352deb954 and all 234 original notice hashes independently matched. Fourteen previously missing package notices recovered, six missing and one MPL obligation still flagged. The runtime package now requires a manifest-covered notice bundle generated from the exact locked source inventory; UI links and independent static-package inspection added. Repository URL normalization and ancestor lookup improve further missing-notice recovery. Outstanding flags remain explicit; production redistribution not cleared.

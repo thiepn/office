@@ -19,7 +19,7 @@ export const fontSources=Object.freeze({
  'cjk-bold.ttc':'/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc'
 });
 export const binaryNames=Object.freeze(['compiler.wasm',...Object.keys(fontSources)]);
-export const licenseNames=Object.freeze(['license-dejavu-core.txt','license-dejavu-extra.txt','license-lmodern.txt','license-noto-cjk.txt','license-typst-ts.txt','license-typst-compiler.txt','license-idb.txt','source-option-ext-0.2.0.crate']);
+export const licenseNames=Object.freeze(['license-dejavu-core.txt','license-dejavu-extra.txt','license-lmodern.txt','license-noto-cjk.txt','license-typst-ts.txt','license-typst-compiler.txt','license-idb.txt','source-option-ext-0.2.0.crate','license-rust-dependencies.txt']);
 const hash=/^[a-f0-9]{64}$/;
 export function validateRuntimeManifest(m){
  const exact=(v,ks)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join('|')===ks.slice().sort().join('|');

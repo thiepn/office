@@ -13,7 +13,8 @@ export function mountManuscriptPanel({root,store,download,documentURL}){
  const createRow=el('div');createRow.className='office-manuscript-actions';createRow.append(newTitle,create);
  const compilerNotices=el('a','Compiler notices and MPL source');compilerNotices.href='/assets/v3/pdf-runtime/license-typst-compiler.txt';compilerNotices.target='_blank';compilerNotices.rel='noopener noreferrer';
  const compilerSource=el('a','Download option-ext 0.2.0 source');compilerSource.href='/assets/v3/pdf-runtime/source-option-ext-0.2.0.crate';compilerSource.download='option-ext-0.2.0.crate';
- const licensing=el('p');licensing.append(compilerNotices,el('span',' · '),compilerSource);
+ const rustNotices=el('a','Embedded dependency notices');rustNotices.href='/assets/v3/pdf-runtime/license-rust-dependencies.txt';rustNotices.target='_blank';rustNotices.rel='noopener noreferrer';
+ const licensing=el('p');licensing.append(rustNotices,el('span',' · '),compilerNotices,el('span',' · '),compilerSource);
  panel.append(el('p','Arrange existing structured documents into an ordered manuscript. Export a reproducible Typst project with a single bibliography and exact source-revision manifest.'),licensing,createRow,status,list);root.append(panel);
  async function refresh(knownRows){
   const seq=++request;if(!panel.open)return;
