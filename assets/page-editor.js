@@ -226,15 +226,24 @@ export function pageLayoutExtension(settings,onReport){
       restoreSelection();onReport({pages:0,oversize:0,mobile,paged:false});refreshTargets();return;
      }
      const mm=96/25.4;let margin=p.margin*mm,capacity=pageHeight(p)*mm-2*margin;
-     const list=[];let used=0,current=1,oversize=0,splitLines=0,splitRows=0;
+     const list=[];let used=0,current=1,oversize=0,splitLines=0,splitRows=0,noteHeight=0,pageNotes=[];
+     // Number notes in canonical order, including nested paragraphs. Widgets are
+     // read-only projections; editing and accessible navigation remain in Notes.
+     const noteNumbers=new Map();view.state.doc.descendants(n=>{if(n.type.name==='officeFootnote')noteNumbers.set(n.attrs.id,noteNumbers.size+1);});
+     function noteRow(n,inline=false){const el=doc.createElement(inline?'span':'div');el.dataset.officePageFootnote=n.id;el.style.cssText='display:block;box-sizing:border-box;font:9pt/1.3 Arial,sans-serif;color:#202124;white-space:pre-wrap;overflow-wrap:anywhere;padding:4px 0;border-top:1px solid #d9dce1;margin:0';el.textContent=n.number+'. '+n.text;return el;}
+     function measureNotes(notes){if(!notes.length)return 0;const probe=doc.createElement('div');probe.style.cssText='position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none;box-sizing:border-box;width:'+(pageWidth(p)-2*p.margin)+'mm';for(const n of notes)probe.append(noteRow(n));doc.body.append(probe);try{return probe.getBoundingClientRect().height;}finally{probe.remove();}}
+     function finishPage(){return Math.max(0,capacity-used)+noteHeight;}
+     function resetNotes(){pageNotes=[];noteHeight=0;}
      function label(text,cls,inline=false){const el=doc.createElement(inline?'span':'div');el.className=cls;el.textContent=text;return el;}
      function widget(pos,type,height,num,kind='block',table=null,nextScope=null){
       const before={layout:p,page:sectionPage},after=nextScope??before,marginBefore=before.layout.margin*mm,marginAfter=after.layout.margin*mm;
-      const h=Math.max(0,Math.round(height*10)/10),id=[pos,type,kind,h,num,JSON.stringify(before),JSON.stringify(after),table?.headers.length??0,table?.headerHeight??0].join('|');
+      const closingNotes=type==='first'?[]:pageNotes.slice();
+      const h=Math.max(0,Math.round(height*10)/10),id=[pos,type,kind,h,num,JSON.stringify(before),JSON.stringify(after),table?.headers.length??0,table?.headerHeight??0,closingNotes.map(n=>n.id).join(',')].join('|');
       list.push({pos,id,type,make:()=>{
        const inline=kind==='line',el=doc.createElement(inline?'span':'div');el.dataset.officeLayout=type;el.dataset.officeContinuation=kind;el.contentEditable='false';el.setAttribute('aria-hidden','true');el.className='office-layout-widget office-layout-'+type+' office-continuation-'+kind;el.style.height=h+'px';if(mixed){el.style.setProperty('--office-section-width',pageWidth(before.layout)+'mm');el.style.setProperty('--office-section-content',(pageWidth(before.layout)-2*before.layout.margin)+'mm');el.style.setProperty('--office-gap-margin',before.layout.margin+'mm');el.style.setProperty('--office-next-margin',after.layout.margin+'mm');}
        if(type==='first')el.append(label(after.page.header,'office-page-header',inline));
        if(type==='gap'||type==='last'){
+        if(closingNotes.length){const notes=doc.createElement(inline?'span':'div');notes.className='office-page-footnotes';notes.style.cssText='position:absolute;display:block;box-sizing:border-box;left:50%;transform:translateX(-50%);width:'+(pageWidth(before.layout)-2*before.layout.margin)+'mm;bottom:'+(type==='gap'?marginBefore+marginAfter+GAP:marginBefore)+'px';for(const n of closingNotes)notes.append(noteRow(n,inline));el.append(notes);}
         const foot=label(before.page.footer,'office-page-footer',inline);if(before.page.pageNumbers)foot.append(label(String(num),'office-page-number',inline));el.append(foot);
         if(type==='gap')el.append(label('','office-page-gap',inline),label(after.page.header,'office-page-header',inline));
        }
@@ -243,7 +252,7 @@ export function pageLayoutExtension(settings,onReport){
        const cell=doc.createElement('td');cell.colSpan=table.colCount;cell.append(el);const copy=makeRepeatedHeader(doc,table);if(copy)cell.append(copy);row.append(cell);return row;
       }});
      }
-     function nextPage(at,kind='block',table=null){if(current>=PAGE_LIMIT)return false;widget(at,'gap',Math.max(0,capacity-used)+2*margin+GAP,current,kind,table);current++;used=kind==='row'?table.headerHeight:0;if(kind==='line')splitLines++;if(kind==='row')splitRows++;return true;}
+     function nextPage(at,kind='block',table=null){if(current>=PAGE_LIMIT)return false;widget(at,'gap',finishPage()+2*margin+GAP,current,kind,table);current++;resetNotes();used=kind==='row'?table.headerHeight:0;if(kind==='line')splitLines++;if(kind==='row')splitRows++;return true;}
      widget(0,'first',margin,1);
      const blocks=[];
      const styleRegistry=view.state.doc.attrs.officeStyles;let linked=null;try{if(styleRegistry)linked=compileStyleRegistry(styleRegistry);}catch{}
@@ -252,8 +261,17 @@ export function pageLayoutExtension(settings,onReport){
       view.state.doc.forEach((node,pos)=>{const el=view.nodeDOM(pos);if(el?.nodeType===1)blocks.push({node,pos,el,h:boxHeight(el)});});
       for(let i=0;i<blocks.length;i++){
        const b=blocks[i],type=b.node.type.name;
-       if(type==='officeSectionBreak'){const a=validateSection(b.node.attrs);if(current<PAGE_LIMIT){widget(b.pos+b.node.nodeSize,'gap',Math.max(0,capacity-used)+margin+a.layout.margin*mm+GAP,current,'block',null,a);current++;p=a.layout;sectionPage=a.page;margin=p.margin*mm;capacity=pageHeight(p)*mm-2*margin;used=0;}else oversize++;continue;}
+       if(type==='officeSectionBreak'){const a=validateSection(b.node.attrs);if(current<PAGE_LIMIT){widget(b.pos+b.node.nodeSize,'gap',finishPage()+margin+a.layout.margin*mm+GAP,current,'block',null,a);current++;resetNotes();p=a.layout;sectionPage=a.page;margin=p.margin*mm;capacity=pageHeight(p)*mm-2*margin;used=0;}else oversize++;continue;}
        if(type==='officePageBreak'){nextPage(b.pos+b.node.nodeSize);continue;}
+       const attached=[];b.node.descendants(n=>{if(n.type.name==='officeFootnote')attached.push({...n.attrs,number:noteNumbers.get(n.attrs.id)});});
+       if(attached.length){
+        // Conservative first integrated path: keep the reference-containing
+        // block with its notes. Never silently split a note or hide overflow.
+        const reserve=measureNotes(attached),total=b.h+reserve;
+        if(used>0&&used+total>capacity+EPS)nextPage(b.pos);
+        if(used+total>capacity+EPS)oversize++;
+        used+=total;noteHeight+=reserve;pageNotes.push(...attached);continue;
+       }
        const next=blocks[i+1];let constraints={};
        if(linked&&b.node.attrs?.officeStyleId)try{constraints=linked.resolve('paragraph',b.node.attrs.officeStyleId);}catch{}
        const keepNext=constraints.keepWithNext??(type==='heading'),keep=keepNext&&next&&!['officePageBreak','officeSectionBreak'].includes(next.node.type.name)?Math.min(next.h,capacity):0;
@@ -320,7 +338,7 @@ export function pageLayoutExtension(settings,onReport){
        used+=b.h;
       }
      }finally{view.dom.classList.remove('office-measuring');}
-     widget(view.state.doc.content.size,'last',Math.max(0,capacity-used)+margin,current);
+     widget(view.state.doc.content.size,'last',finishPage()+margin,current);
      // Include the document identity: same geometry after an edit must refresh header clones.
      const nextSig=JSON.stringify(list.map(x=>x.id));const changed=lastDoc!==view.state.doc;lastDoc=view.state.doc;if(changed)epoch++;
      if(signature!==nextSig||changed){
