@@ -39,7 +39,9 @@ test('exact static release downloads actual PDFs and preserves source records',a
   const table=rich.content.content.find(n=>n.type==='table');table.attrs={...table.attrs,officeBlockStyleId:'table-grid'};
   const theorem=rich.content.content.find(n=>n.type==='academicBlock');theorem.attrs.officeBlockStyleId='theorem';
   const style=rich.content.attrs.officeStyles.styles.find(x=>x.id==='table-grid');style.properties={...style.properties,background:'#f0d9b5',borderColor:'#6e5430',borderWidthPt:1,cellPaddingPt:4};
-  const a=await s.add('Direct publication','',rich),b=await s.add('Second chapter','',rich);
+  const a=await s.add('Direct publication','',rich),second=structuredClone(rich);
+  second.content.content.unshift({type:'paragraph',content:[{type:'text',text:'OfficeV3CrossChapter: '},{type:'academicReference',attrs:{targetDocumentId:a.id,targetId:theorem.attrs.id}}]});
+  const b=await s.add('Second chapter','',second);
   const p=await s.createProject('Combined manuscript');await s.saveProject(p.id,0,{template:'article',chapterIds:[a.id,b.id]});
   const before=JSON.stringify([await s.get(a.id),await s.get(b.id)]);s.close();return {a:a.id,b:b.id,p:p.id,before};
  },officeTypstFixture);

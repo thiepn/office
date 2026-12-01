@@ -26,6 +26,9 @@ for path in office + manuscripts + print_ready:
         assert marker in text,(path,marker)
     if count==4:
         assert "Theorem 2" in text and "citation [2]" in text
+        assert "OfficeV3CrossChapter: Theorem 1" in text, (path, "cross-chapter target not resolved to first chapter", text)
+    else:
+        assert "OfficeV3CrossChapter" not in text, (path, "source chapter unexpectedly changed")
     fonts = run("pdffonts",str(path))
     for family in ("DejaVuSerif-Bold","DejaVuSerif-Italic","DejaVuSans","DejaVuSansMono","LatinModernMath"):
         assert family in fonts,(path,family)
