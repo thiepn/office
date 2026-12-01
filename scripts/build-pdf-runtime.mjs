@@ -29,8 +29,13 @@ try{
  }
  for(const [name,pkg] of Object.entries({'license-typst-ts.txt':'@myriaddreamin/typst.ts','license-typst-compiler.txt':'@myriaddreamin/typst-ts-web-compiler','license-idb.txt':'idb'})){
   const dir=join(nodeModules,pkg),names=(await readdir(dir)).filter(n=>/^(licen[cs]e|notice|copying)([._-].*)?$/i.test(n)).sort();
-  if(!names.some(n=>/^licen[cs]e|^copying/i.test(n)))throw Error('No bundled license in '+pkg);
-  const bytes=Buffer.concat(await Promise.all(names.map(async n=>Buffer.concat([Buffer.from(pkg+' / '+n+'\n'),await readFile(join(dir,n)),Buffer.from('\n\n')]))));
+  const bundled=names.some(n=>/^licen[cs]e|^copying/i.test(n));
+  if(!bundled&&pkg!=='@myriaddreamin/typst-ts-web-compiler')throw Error('No bundled license in '+pkg);
+  const notices=await Promise.all(names.map(async n=>Buffer.concat([Buffer.from(pkg+' / '+n+'\n'),await readFile(join(dir,n)),Buffer.from('\n\n')])));
+  if(!bundled){
+   notices.unshift(Buffer.concat([Buffer.from('Upstream release v0.7.0, commit 0501ced21131dccc68d12c5602cdb20909a52541. Office modifies two generated dynamic-function imports using restricted static replacements.\n\n'),await readFile(join(prefix,'licenses/typst-ts-LICENSE.txt'))]));
+  }
+  const bytes=Buffer.concat(notices);
   await writeFile(join(out,name),bytes,{flag:'wx'});licenses[name]=meta(bytes);
  }
  const built=await build({entryPoints:[join(root,'assets/v3/pdf-worker.js')],bundle:true,format:'esm',platform:'browser',target:'es2022',write:false,outfile:join(out,'worker.js'),nodePaths:[nodeModules],define:{__OFFICE_PDF_ASSETS__:JSON.stringify(assets)}});

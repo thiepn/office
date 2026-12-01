@@ -8,3 +8,5 @@ assets/account-bundle.js
 
 assets/v3/pdf-runtime/
 assets/v3/.pdf-runtime-build-*/
+
+test-results-pdf/

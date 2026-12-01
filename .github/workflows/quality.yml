@@ -31,7 +31,7 @@ jobs:
       - name: Independently inspect direct PDF downloads
         run: |
           sudo apt-get install -y --no-install-recommends poppler-utils
-          python3 tests/verify-direct-pdf.py test-results
+          python3 tests/verify-direct-pdf.py test-results-pdf
       - name: Verify generated publication documents with local XeLaTeX
         run: |
           sudo apt-get update -qq
@@ -65,7 +65,7 @@ jobs:
         with:
           name: office-v3-direct-pdf-evidence
           path: |
-            test-results/**/v3-direct-*
+            test-results-pdf/**/v3-direct-*
             assets/v3/pdf-runtime/runtime-manifest.json
           if-no-files-found: warn
           retention-days: 7
