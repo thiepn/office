@@ -110,3 +110,6 @@ No V3 release qualification until complete agreed P0/P1 implementation, includin
 
 ## Exact-HEAD footnote fixture correction
 - At 4d5337b, 237 browser cases passed and six new cases failed before testing pagination: their fixture navigated to the library (`/?id=`) rather than the editor (`/docs/?id=`), as confirmed by the application route and actual CI logs. Corrected only the navigation; all assertions retained. Include targeted browser failure evidence in existing artifact. Compiler packaging, MPL inspection and direct PDF tests passed; not yet full regression qualified.
+
+## Print-ready native-footnote workflow
+- The Print / Save PDF command for documents containing footnotes now defaults to a print-ready local PDF dialog, using the existing qualified compiler and native footnotes without adding publication front matter or automatic heading numbering. Explicit browser print fallback retains existing end-note behavior. PDF viewer printing is user-controlled; no OS printer integration. Section header/footer reset is explicit in the generated Typst page settings. Added unit and actual-download tests, qualification pending. This is a publishing projection with normalization warnings, not exact WYSIWYG parity.

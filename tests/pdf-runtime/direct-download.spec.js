@@ -40,7 +40,13 @@ test('exact static release downloads actual PDFs and preserves source records',a
  const first=page.waitForEvent('download',{timeout:180000});await dialog.getByRole('button',{name:'Download PDF locally',exact:true}).click();
  const d=await first;const path=info.outputPath('v3-direct-office.pdf');await d.saveAs(path);expect((await readFile(path)).subarray(0,5).toString()).toBe('%PDF-');
  await expect(dialog.getByText(/^PDF exported locally/)).toBeVisible();await page.screenshot({path:info.outputPath('v3-direct-office.png')});
- await dialog.getByRole('button',{name:'Close publication'}).click();await page.goto('/');
+ await dialog.getByRole('button',{name:'Close publication'}).click();
+ await page.getByText('File',{exact:true}).click();await page.getByRole('button',{name:'Print / Save PDF',exact:true}).click();
+ const print=page.getByRole('dialog',{name:'Print-ready document'});await expect(print).toBeVisible();
+ const printed=page.waitForEvent('download',{timeout:180000});await print.getByRole('button',{name:'Download print-ready PDF',exact:true}).click();
+ const printedFile=await printed;await printedFile.saveAs(info.outputPath('v3-direct-print-ready.pdf'));
+ expect((await readFile(info.outputPath('v3-direct-print-ready.pdf'))).subarray(0,5).toString()).toBe('%PDF-');
+ await print.getByRole('button',{name:'Close publication'}).click();await page.goto('/');
  await page.getByText('Manuscript projects',{exact:true}).click();const card=page.locator('.office-manuscript-card');await expect(card.getByRole('heading',{name:'Combined manuscript'})).toBeVisible();
  const next=page.waitForEvent('download',{timeout:180000});await card.getByRole('button',{name:'Download manuscript PDF',exact:true}).click();
  const m=await next,mp=info.outputPath('v3-direct-manuscript.pdf');await m.saveAs(mp);expect((await readFile(mp)).subarray(0,5).toString()).toBe('%PDF-');

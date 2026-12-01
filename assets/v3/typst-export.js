@@ -47,16 +47,16 @@ function tableGrid(n){
  if(cells.some(c=>c.y<head&&c.y+c.h>head))throw Error('Merged cells cannot cross repeating header boundary.');
  return {width,head,cells};
 }
-export function exportTypstProject(rich,{title='Untitled',author='',abstract='',template='article'}={}){
+export function exportTypstProject(rich,{title='Untitled',author='',abstract='',template='article',printDocument=false}={}){
  validateRich(rich,true);
- if(!['article','report','notes'].includes(template)||typeof title!=='string'||title.length>120||typeof author!=='string'||author.length>200||typeof abstract!=='string'||abstract.length>4000)throw Error('Invalid publication options.');
+ if(typeof printDocument!=='boolean'||!['article','report','notes'].includes(template)||typeof title!=='string'||title.length>120||typeof author!=='string'||author.length>200||typeof abstract!=='string'||abstract.length>4000)throw Error('Invalid publication options.');
  const targets=academicIndex(rich.content),research=researchIndex(rich.content),warnings=new Set(),assets={};let imageIndex=0,layout=rich.layout??DEFAULT_LAYOUT,numbered=0;
  const label=id=>'<office-'+id+'>';
  const citeLabel=id=>'<cite-'+id+'>';
  function pageSetup(p,page){
   const numbering=page.pageNumbers?'numbering: "1", ':'numbering: none, ';
-  const header=page.header?'header: ['+text(page.header)+'], ':'';
-  const footer=page.footer?'footer: ['+(page.pageNumbers?'#grid(columns: (1fr, auto), ['+text(page.footer)+'], [#counter(page).display("1")])':text(page.footer))+'], ':'';
+  const header=page.header?'header: ['+text(page.header)+'], ':'header: none, ';
+  const footer=page.footer?'footer: ['+(page.pageNumbers?'#grid(columns: (1fr, auto), ['+text(page.footer)+'], [#counter(page).display("1")])':text(page.footer))+'], ':'footer: auto, ';
   return '#set page(paper: '+q(p.paper==='Letter'?'us-letter':'a4')+', flipped: '+(p.orientation==='landscape')+', margin: '+p.margin+'mm, '+numbering+header+footer+' )\n';
  }
  function marked(n){
@@ -141,8 +141,8 @@ export function exportTypstProject(rich,{title='Untitled',author='',abstract='',
  const body=walk(rich.content);
  const bibliography=research.ordered.length?'#heading(level: 1, numbering: none)['+text('References')+']\n'+research.ordered.map(id=>'#block['+text(citationText(research,id)+' '+sourceText(research.sources.get(id)))+'] '+citeLabel(id)+'\n').join(''):'';
  if(rich.content.attrs?.officeStyles)warnings.add('Linked Office styles are exported as concrete publication formatting.');
- const front='#align(center)[#text(size: 22pt, weight: "bold")['+text(title)+']'+(author?'\\\n'+text(author):'')+']\n\n'+(abstract?'#heading(level: 1, numbering: none)['+text('Abstract')+']\n'+text(abstract)+'\n\n':'')+(template==='article'?'':'#outline()\n#pagebreak()\n');
- const source='#set document(title: '+q(title)+(author?', author: '+q(author):'')+')\n'+firstPage+'#set text(font: ("DejaVu Serif", "Noto Serif CJK KR"), size: '+(template==='article'?11:12)+'pt)\n#show math.equation: set text(font: "Latin Modern Math")\n#set heading(numbering: "1.")\n'+front+body+bibliography;
+ const front=printDocument?'':'#align(center)[#text(size: 22pt, weight: "bold")['+text(title)+']'+(author?'\\\n'+text(author):'')+']\n\n'+(abstract?'#heading(level: 1, numbering: none)['+text('Abstract')+']\n'+text(abstract)+'\n\n':'')+(template==='article'?'':'#outline()\n#pagebreak()\n');
+ const source='#set document(title: '+q(title)+(author?', author: '+q(author):'')+')\n'+firstPage+'#set text(font: ("DejaVu Serif", "Noto Serif CJK KR"), size: '+(printDocument||template==='article'?11:12)+'pt)\n#show math.equation: set text(font: "Latin Modern Math")\n#set heading(numbering: '+(printDocument?'none':'"1."')+')\n'+front+body+bibliography;
  if(new TextEncoder().encode(source).length>4000000)throw Error('Publication source exceeds the size limit.');
  return {source,assets,warnings:[...warnings]};
 }

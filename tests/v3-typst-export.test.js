@@ -39,3 +39,14 @@ test('matrix and cases syntax is structured, bounded, and rejects malformed envi
  assert.equal(translateTypstMath('\\begin{cases}x&\\text{if }x>0\\\\0&\\text{otherwise}\\end{cases}'),'cases(x & text("if ") x > 0, 0 & text("otherwise"))');
  for(const bad of ['a&b','\\begin{pmatrix}1&2\\\\3\\end{pmatrix}','\\begin{pmatrix}1\\end{bmatrix}','\\begin{cases}1\\end{cases}','\\begin{matrix}&1\\end{matrix}','\\begin{matrix}1&2\\\\\\end{matrix}','\\begin{matrix}#eval("x")\\end{matrix}'])assert.throws(()=>translateTypstMath(bad));
 });
+
+test('print-ready document suppresses publication front matter and explicitly resets section headers',()=>{
+ const r=JSON.parse(JSON.stringify(officeTypstFixture));const section=r.content.content.find(n=>n.type==='officeSectionBreak');
+ section.attrs.page.header='';section.attrs.page.footer='';
+ const p=exportTypstProject(r,{title:'Metadata-only title',printDocument:true});
+ assert.match(p.source,/#set document\(title: "Metadata-only title"\)/);
+ assert.doesNotMatch(p.source,/#align\(center\)\[#text\(size: 22pt/);
+ assert.match(p.source,/#set heading\(numbering: none\)/);
+ assert.match(p.source,/paper: "us-letter", flipped: true[^\n]+header: none, footer: auto/);
+ assert.match(p.source,/#footnote\[/);
+});

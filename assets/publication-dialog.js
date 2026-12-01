@@ -26,8 +26,9 @@ export function createPublicationDialog(doc,panel,getSnapshot,getTitle){
    status.textContent=project.warnings.length?'Typst project exported with warnings: '+project.warnings.join(' · '):'Self-contained Typst source project exported.';
   }catch(e){status.textContent=e.message;}
  });
+ let printMode=false,browserPrint=null;
  const pdf=el('button','Download PDF locally'),cancel=el('button','Cancel PDF compilation');pdf.type=cancel.type='button';
- const job=attachPdfDownload({start:pdf,cancel,status,makeProject:()=>exportTypstProject(getSnapshot(),{title:getTitle()||'Untitled',author:author.value,abstract:abstract.value,template:select.value}),download:bytes=>{
+ const job=attachPdfDownload({start:pdf,cancel,status,makeProject:()=>exportTypstProject(getSnapshot(),printMode?{title:getTitle()||'Untitled',printDocument:true}:{title:getTitle()||'Untitled',author:author.value,abstract:abstract.value,template:select.value}),download:bytes=>{
   const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'})),a=el('a');a.href=url;a.download=(getTitle().replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,80)||'office-publication')+'.pdf';d.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
  }});
  d.addEventListener('close',()=>job.cancel());
@@ -35,6 +36,14 @@ export function createPublicationDialog(doc,panel,getSnapshot,getTitle){
  const compilerSource=el('a','Download option-ext 0.2.0 source');compilerSource.href='/assets/v3/pdf-runtime/source-option-ext-0.2.0.crate';compilerSource.download='option-ext-0.2.0.crate';
  const rustNotices=el('a','Embedded dependency notices');rustNotices.href='/assets/v3/pdf-runtime/license-rust-dependencies.txt';rustNotices.target='_blank';rustNotices.rel='noopener noreferrer';
  const licensing=el('p');licensing.append(rustNotices,el('span',' · '),compilerNotices,doc.createTextNode(' · '),compilerSource);
- d.append(el('h2','Academic publication'),label('Template',select),label('Author',author),label('Abstract (optional)',abstract),el('p','Download a complete .tex document. Compile locally twice with XeLaTeX (no shell escape). Download PDF locally uses an isolated browser compiler with packaged fonts. First compilation loads local assets; no document is uploaded. Unsupported content is reported, not omitted. Print / Save PDF remains available.'),download,typst,pdf,cancel,licensing,status,button('Close publication',()=>d.close()));panel.append(d);
- return {open(){try{getSnapshot();status.textContent='';d.showModal();select.focus();}catch(e){status.textContent=e.message;}}};
+ const heading=el('h2','Academic publication'),templateField=label('Template',select),authorField=label('Author',author),abstractField=label('Abstract (optional)',abstract);
+ const info=el('p','Download a complete .tex document. Compile locally twice with XeLaTeX (no shell escape). Download PDF locally uses an isolated browser compiler with packaged fonts. First compilation loads local assets; no document is uploaded. Unsupported content is reported, not omitted. Print / Save PDF remains available.');
+ const printInfo=el('p','Generate a print-ready document PDF with native page footnotes and section-specific paper, margins, headers and footers. No added title page or heading numbering. Download the file and print it in your PDF viewer. Font and layout normalization warnings may apply.');
+ const fallback=button('Browser print (notes at end)',()=>{const fn=browserPrint;d.close();fn?.();});printInfo.hidden=fallback.hidden=true;
+ d.append(heading,templateField,authorField,abstractField,info,printInfo,download,typst,pdf,cancel,fallback,licensing,status,button('Close publication',()=>d.close()));panel.append(d);
+ return {open(options={}){try{getSnapshot();printMode=options.printDocument===true;browserPrint=options.browserPrint??null;status.textContent='';
+ heading.textContent=printMode?'Print-ready document':'Academic publication';d.setAttribute('aria-label',heading.textContent);
+ for(const field of [templateField,authorField,abstractField,info,download,typst])field.hidden=printMode;
+ printInfo.hidden=!printMode;fallback.hidden=!printMode||!browserPrint;pdf.textContent=printMode?'Download print-ready PDF':'Download PDF locally';
+ d.showModal();(printMode?pdf:select).focus();}catch(e){status.textContent=e.message;}}};
 }
