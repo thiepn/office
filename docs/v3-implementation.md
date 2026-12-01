@@ -104,3 +104,6 @@ No V3 release qualification until complete agreed P0/P1 implementation, includin
 
 ## Embedded notice distribution
 - Artifact 15490230686 at d392e84 was downloaded; ZIP SHA-256 ffae1e474fc538bc024a4a68a4d1b2787834912632138d36b1a7928352deb954 and all 234 original notice hashes independently matched. Fourteen previously missing package notices recovered, six missing and one MPL obligation still flagged. The runtime package now requires a manifest-covered notice bundle generated from the exact locked source inventory; UI links and independent static-package inspection added. Repository URL normalization and ancestor lookup improve further missing-notice recovery. Outstanding flags remain explicit; production redistribution not cleared.
+
+## Linked style geometry and targeted browser acceptance
+- Existing paragraph-style editor now exposes alignment, both indents, first-line/hanging indent and before/after spacing. Definition updates use the existing registry transaction and retain distinct direct overrides. Uniform explicitly formatted text may use measured line fragmentation; mixed font metrics still fall back conservatively. New browser cases exercise long note-bearing paragraphs, mixed section header widths, multiline note continuation and exact text preservation across reload. Browser qualification pending.

@@ -13,11 +13,13 @@ test('linked styles persist and definition changes update all matching paragraph
  await edit.locator('[data-office-style=body]').first().click();
  await page.getByText('Format',{exact:true}).click();await page.getByRole('button',{name:'Paragraph presets',exact:true}).click();
  await dialog.getByLabel('Paragraph preset').selectOption('body');await dialog.getByLabel('Style font size').fill('18');
+ await dialog.getByLabel('Style alignment').selectOption('justify');await dialog.getByLabel('Style left indent (pt)').fill('24');await dialog.getByLabel('Style space after (pt)').fill('12');
  await dialog.getByRole('button',{name:'Update linked style'}).click();
  await expect(dialog.getByText('Style updated across linked paragraphs.')).toBeVisible();await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
  await expect(edit.locator('[data-office-style=body] [data-office-size="18"]')).toHaveCount(2);
  await expect(page.getByRole('status')).toHaveText('Saved locally');await page.reload();
  await expect(edit.locator('[data-office-style=body] [data-office-size="18"]')).toHaveCount(2);
+ await expect(edit.locator('[data-office-style=body][data-office-align=justify][data-officeindent="24"][data-officeafter="12"]')).toHaveCount(2);
 });
 
 test('page footnotes reserve space, follow explicit page breaks and survive reload',async({page})=>{

@@ -97,10 +97,13 @@ function boxHeight(el){const r=documentRect(el.getBoundingClientRect(),viewScale
 // Discover visual line starts in ordinary text paragraphs without splitting stored
 // ProseMirror nodes. Binary search each text run's measured line transition.
 function paragraphLines(view,node,pos,el){
- if(node.type.name!=='paragraph'||!node.childCount||node.content.size>50000||Array.from({length:node.childCount},(_,i)=>node.child(i)).some(n=>n.type.name!=='officeFootnote'&&(!n.isText||n.marks.some(m=>!['bold','italic','strike','underline','link','highlight'].includes(m.type.name)))))return null;
+ if(node.type.name!=='paragraph'||!node.childCount||node.content.size>50000||Array.from({length:node.childCount},(_,i)=>node.child(i)).some(n=>n.type.name!=='officeFootnote'&&(!n.isText||n.marks.some(m=>!['bold','italic','strike','underline','link','highlight','typography'].includes(m.type.name)))))return null;
+ // Uniform explicit typography is common in linked styles. Mixed font-size
+ // runs still take the conservative atomic fallback rather than guessing line metrics.
+ const signatures=new Set();node.forEach(n=>{if(n.isText){const a=n.marks.find(m=>m.type.name==='typography')?.attrs??{};signatures.add(JSON.stringify([a.font??null,a.size??null]));}});if(signatures.size>1)return null;
  const doc=el.ownerDocument,walker=doc.createTreeWalker(el,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.parentElement?.closest('[data-office-layout],[data-office-footnote]')?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT});
  const range=doc.createRange(),lines=[];let tn,budget=3500;
- const scale=viewScale(el),top=el.getBoundingClientRect().top/scale,cs=getComputedStyle(el),lineHeight=number(cs.lineHeight)||number(cs.fontSize)*1.5;
+ const scale=viewScale(el),top=el.getBoundingClientRect().top/scale,cs=getComputedStyle(el),sample=el.querySelector('[data-office-typography]'),sampleStyle=sample?getComputedStyle(sample):cs,lineHeight=Math.max(number(cs.lineHeight)||number(cs.fontSize)*1.5,number(sampleStyle.lineHeight)||number(sampleStyle.fontSize)*1.5);
  function rectAt(t,i){range.setStart(t,i);range.setEnd(t,Math.min(t.length,i+1));return documentRect(range.getBoundingClientRect(),scale);}
  while((tn=walker.nextNode())){
   if(!tn.length)continue;let at=0;
