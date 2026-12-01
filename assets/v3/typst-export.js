@@ -147,5 +147,5 @@ export function exportTypstProject(rich,{title='Untitled',author='',abstract='',
  return {source,assets,warnings:[...warnings]};
 }
 export function typstProjectZip(project){
- return zipStore({'main.typ':project.source,...project.assets,'README.txt':'Compile main.typ using Typst 0.14 or newer with DejaVu, Noto Serif CJK KR and Latin Modern Math installed.\n\n'+(project.warnings.length?'Publication warnings:\n'+project.warnings.join('\n'):'No projection warnings.')+'\n'});
+ return zipStore({'main.typ':project.source,...project.assets,...(project.manifest?{'manuscript.json':JSON.stringify(project.manifest,null,2)}:{}),'README.txt':'Compile main.typ using Typst 0.14 or newer with DejaVu, Noto Serif CJK KR and Latin Modern Math installed.\n\n'+(project.warnings.length?'Publication warnings:\n'+project.warnings.join('\n'):'No projection warnings.')+'\n'});
 }

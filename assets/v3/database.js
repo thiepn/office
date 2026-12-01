@@ -7,6 +7,7 @@ import {validateSyncDocument,documentId} from '../sync-contract.js';
 import {makeDraftRow,verifyDraftRow} from './drafts.js';
 import {ARCHIVE_STORES,validateWorkspaceSnapshot} from './workspace-archive.js';
 import {extendRetainedHistory,validateRetainedIndex,recoverRetainedSnapshot} from './revision-history.js';
+import {createManuscript,reviseManuscript,validateManuscript} from './manuscript-model.js';
 export const V3_DB_VERSION=2;
 export const V3_STORES=Object.freeze({
  v3Documents:'id',v3Assets:'id',v3Revisions:'id',v3Projects:'id',v3Sources:'id',
@@ -160,8 +161,41 @@ export class V3MigrationStore{
   });
   return records.length;
  }
+ async listProjects(){
+  const rows=await read(this.db,['v3Projects'],tx=>request(tx.objectStore('v3Projects').getAll()));
+  return rows.map(validateManuscript).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+ }
+ async createProject(title){
+  const p=createManuscript(crypto.randomUUID(),title);
+  await write(this.db,['v3Projects'],tx=>request(tx.objectStore('v3Projects').add(p)));return p;
+ }
+ async saveProject(id,expected,patch){
+  documentId(id);
+  return write(this.db,['v3Projects','documents','v3Documents'],async tx=>{
+   const projects=tx.objectStore('v3Projects'),old=await request(projects.get(id));if(!old||old.revision!==expected)throw new Conflict();
+   const next=reviseManuscript(validateManuscript(old),patch);
+   for(const key of next.chapterIds)if(await request(tx.objectStore('v3Documents').getKey(key))===undefined&&await request(tx.objectStore('documents').getKey(key))===undefined)throw Error('Chapter document not found.');
+   await request(projects.put(next));return next;
+  });
+ }
+ async deleteProject(id,expected){
+  documentId(id);return write(this.db,['v3Projects'],async tx=>{const s=tx.objectStore('v3Projects'),p=await request(s.get(id));if(!p||p.revision!==expected)throw new Conflict();await request(s.delete(id));return true;});
+ }
+ async snapshotProject(id){
+  documentId(id);const snap=await read(this.db,['v3Projects','documents','v3Documents','v3Revisions','v3Assets'],async tx=>{
+   const project=validateManuscript(await request(tx.objectStore('v3Projects').get(id))),rows=[];
+   for(const key of project.chapterIds){
+    const native=await request(tx.objectStore('v3Documents').get(key));
+    if(native)rows.push({bundle:await readBundleIn(tx,native)});
+    else{const record=await request(tx.objectStore('documents').get(key));if(!record)throw Error('Chapter document not found.');rows.push({record});}
+   }
+   return {project,rows};
+  });
+  const records=[];for(const row of snap.rows)records.push(row.bundle?await recoverPersistedRecord(row.bundle):validateSyncDocument(row.record,true));
+  return {project:snap.project,records};
+ }
  async snapshotWorkspace(){
-  const names=[...ARCHIVE_STORES,'v3Projects','v3Sources','v3Settings','v3SearchIndex'];
+  const names=[...ARCHIVE_STORES,'v3Sources','v3Settings','v3SearchIndex'];
   const snapshot=await read(this.db,names,async tx=>{
    const rows=await Promise.all(names.map(n=>request(tx.objectStore(n).getAll())));
    const result=Object.fromEntries(names.map((n,i)=>[n,rows[i]]));
@@ -174,7 +208,7 @@ export class V3MigrationStore{
   return validateWorkspaceSnapshot(snapshot);
  }
  async restoreWorkspace(snapshot){
-  await validateWorkspaceSnapshot(snapshot);
+  snapshot=await validateWorkspaceSnapshot(snapshot);
   const ids=new Set([...snapshot.documents,...snapshot.v3Documents].map(d=>d.id));
   await write(this.db,[...ARCHIVE_STORES],async tx=>{
    for(const id of ids)if(await request(tx.objectStore('documents').getKey(id))!==undefined||await request(tx.objectStore('v3Documents').getKey(id))!==undefined)throw Error('Native archive contains an existing document ID. Nothing was restored.');
