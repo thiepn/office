@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {create} from '../assets/model.js';
+import {create,revise} from '../assets/model.js';
+import {PAGE_DEFAULTS} from '../assets/page-format.js';
 import {packNativeRecord} from '../assets/v3/native-document.js';
 import {makeDraftRow} from '../assets/v3/drafts.js';
 import {createWorkspaceArchive,parseWorkspaceArchive} from '../assets/v3/workspace-archive.js';
@@ -24,4 +25,17 @@ test('native ZIP rejects tampering, unlisted files and unknown stores',async()=>
  files['documents/original.json']=await zip.get('documents/original.json',true,true);files['extra.json']='{}';
  await assert.rejects(parseWorkspaceArchive(zipStore(files)),/archive/);
  await assert.rejects(createWorkspaceArchive({...original,v3Projects:[]}),/profile/);
+});
+
+test('archive stores exact binary assets separately and retains metadata and revision images',async()=>{
+ const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=';
+ const rich={version:2,originalMarkdown:'',page:{...PAGE_DEFAULTS},content:{type:'doc',content:[{type:'paragraph'},{type:'officeImage',attrs:{src:png,alt:'Figure',width:120}}]}};
+ const initial=create('image-doc','Image','', '2026-01-01T00:00:00Z',rich,true);
+ const current=revise(initial,0,{title:'Revised image'},'2026-01-02T00:00:00Z',true);
+ const b=await packNativeRecord(current,{metadata:{language:'de',tags:['Bild']}});
+ const s={documents:[],v3Documents:[b.document],v3Revisions:[{id:current.id,history:b.revisions}],v3Assets:b.assets,v3Drafts:[],v3MigrationJournal:[]};
+ const bytes=await createWorkspaceArchive(s),roundtrip=await parseWorkspaceArchive(bytes),zip=await readWordPackage(bytes);
+ assert.deepEqual(roundtrip,s);assert.equal(b.assets.length,1);assert.equal(zip.names.filter(n=>n.endsWith('.bin')).length,1);
+ assert.ok(!JSON.stringify(roundtrip.v3Documents).includes(png));assert.ok(!JSON.stringify(roundtrip.v3Revisions).includes(png));
+ await assert.rejects(createWorkspaceArchive({...s,v3Assets:[]}),/Missing native image asset/);
 });

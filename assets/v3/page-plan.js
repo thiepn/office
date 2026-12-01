@@ -27,6 +27,7 @@ export function planMeasuredPages({sections,blocks,maxPages=1000,initialUsed=0})
   if(!Array.isArray(b.units)||!b.units.length||b.units.length>100000)throw Error('Invalid fragment units.');
   const repeated=b.repeatHeaderHeight??0,orphan=b.orphanLines??1,widow=b.widowLines??1;
   if(!positive(orphan)||!positive(widow)||orphan>6||widow>6)throw Error('Invalid widow/orphan setting.');
+  const minimum=b.minimumFirstUnits??1;if(!positive(minimum)||minimum>b.units.length)throw Error('Invalid initial fragment minimum.');
   if(!whole(repeated))throw Error('Invalid repeated header height.');
   for(let i=0;i<b.units.length;i++){
    const unit=b.units[i];
@@ -51,6 +52,13 @@ export function planMeasuredPages({sections,blocks,maxPages=1000,initialUsed=0})
      if(end-start-shift>=orphan)for(let i=0;i<shift;i++){end--;body-=b.units[end].height;noteHeight-=(b.units[end].notes??[]).reduce((s,n)=>s+n.height,0);}
     }
    }
+   // The entire repeated header and the first body group must remain together.
+   if(b.minimumFirstUnits!==undefined&&start===0&&end<minimum){
+    if(occupied(page)){make(b.sectionId);continue;}
+    end=minimum;body=header;noteHeight=0;
+    for(const u of b.units.slice(start,end)){body+=u.height;noteHeight+=(u.notes??[]).reduce((s,n)=>s+n.height,0);}
+    if(body+noteHeight>available(page))diagnostics.push({severity:'error',code:'oversized-fragment',blockId:b.id,from:start,to:end,page:page.number});
+   }
    if(end===start&&occupied(page)){make(b.sectionId);continue;}
    if(end===start){
     end=b.atomic?b.units.length:start+1;
@@ -74,4 +82,10 @@ export function planEditorParagraph(lines,used,capacity,tolerance,maxPages){
  const mpt=v=>Math.max(0,Math.round(v*750));
  if(!Number.isFinite(used)||used<0||!Number.isFinite(capacity)||capacity<=0||!Number.isFinite(tolerance)||tolerance<0||!Array.isArray(lines)||!lines.length||lines.some(l=>!Number.isFinite(l.h)||l.h<=0))throw Error('Invalid measured editor paragraph.');
  return planMeasuredPages({sections:[{id:'current',geometry:{width:1,height:mpt(capacity+tolerance),top:0,bottom:0,left:0,right:0}}],blocks:[{id:'paragraph',sectionId:'current',units:lines.map(l=>({height:mpt(l.h)})),widowLines:2,orphanLines:2}],maxPages,initialUsed:mpt(used)});
+}
+
+export function planEditorTable(groups,headerHeight,firstBodyIndex,used,capacity,tolerance,maxPages){
+ const mpt=v=>Math.max(0,Math.round(v*750));
+ if(!Number.isFinite(used)||used<0||!Number.isFinite(capacity)||capacity<=0||!Number.isFinite(tolerance)||tolerance<0||!Number.isFinite(headerHeight)||headerHeight<0||!Array.isArray(groups)||!groups.length||groups.some(g=>!Number.isFinite(g.h)||g.h<=0)||!Number.isInteger(firstBodyIndex)||firstBodyIndex>=groups.length||firstBodyIndex< -1)throw Error('Invalid measured editor table.');
+ return planMeasuredPages({sections:[{id:'current',geometry:{width:1,height:mpt(capacity+tolerance),top:0,bottom:0,left:0,right:0}}],blocks:[{id:'table',sectionId:'current',units:groups.map(g=>({height:mpt(g.h)})),repeatHeaderHeight:mpt(headerHeight),minimumFirstUnits:Math.max(1,firstBodyIndex+1)}],initialUsed:mpt(used),maxPages});
 }

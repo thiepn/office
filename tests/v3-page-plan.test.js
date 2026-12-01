@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planMeasuredPages,planEditorParagraph} from '../assets/v3/page-plan.js';
+import {planMeasuredPages,planEditorParagraph,planEditorTable} from '../assets/v3/page-plan.js';
 const section=(id,height=100)=>({id,geometry:{width:80,height,top:10,bottom:10,left:10,right:10}});
 const block=(id,heights,sectionId='a',extra={})=>({id,sectionId,units:heights.map(height=>({height})),...extra});
 test('measured fragments preserve order and reserve page footnotes',()=>{
@@ -31,4 +31,11 @@ test('editor paragraph adapter accounts for occupied page and prevents single-li
  assert.deepEqual(plan.pages.map(p=>p.fragments.map(f=>[f.from,f.to])),[[],[[0,5]]]);
  const plan2=planEditorParagraph(Array.from({length:6},(_,i)=>({at:i+1,h:20})),0,100,0,10);
  assert.deepEqual(plan2.pages.map(p=>p.fragments.map(f=>[f.from,f.to])),[[[0,4]],[[4,6]]]);
+});
+
+test('editor table planner keeps initial header/body together and accounts for repeated headers',()=>{
+ const groups=[{h:20},{h:35},{h:35},{h:35}];const plan=planEditorTable(groups,20,1,55,100,0,10);
+ assert.deepEqual(plan.pages.map(p=>p.fragments.map(f=>[f.from,f.to,f.repeatHeaderHeight])),[[],[[0,3,0]],[[3,4,15000]]]);
+ const tall=planEditorTable([{h:40},{h:90},{h:20}],40,1,0,100,0,10);
+ assert.deepEqual(tall.pages[0].fragments.map(f=>[f.from,f.to]),[[0,2]]);assert.equal(tall.diagnostics[0].code,'oversized-fragment');
 });

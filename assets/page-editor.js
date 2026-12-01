@@ -3,7 +3,7 @@ import {Plugin,PluginKey,NodeSelection} from '@tiptap/pm/state';
 import {Decoration,DecorationSet} from '@tiptap/pm/view';
 import {HIGHLIGHTS,validImage,pageHeight,PAGE_LIMIT,IMAGE_LIMIT,V2_FONT_NAMES,validPointSize,validFootnote,validateSection} from './page-format.js';
 import {pageWidth,DEFAULT_LAYOUT} from './authoring-format.js';
-import {planEditorParagraph} from './v3/page-plan.js';
+import {planEditorParagraph,planEditorTable} from './v3/page-plan.js';
 
 export const OfficeImage=Node.create({
  name:'officeImage',group:'block',atom:true,selectable:true,draggable:false,
@@ -289,6 +289,16 @@ export function pageLayoutExtension(settings,onReport){
          const {groups}=table;let index=0;
          // Keep the header and at least one body group together at table start.
          const firstBody=groups.findIndex(g=>g.first>=table.headers.length),minimum=groups.slice(0,Math.max(1,firstBody+1)).reduce((h,g)=>h+g.h,0);
+         let plan=null;try{plan=planEditorTable(groups,table.headerHeight,firstBody,used,capacity,EPS,PAGE_LIMIT-current+1);}catch{}
+         if(plan){
+          for(let pi=0;pi<plan.pages.length;pi++){
+           const planned=plan.pages[pi],fragment=planned.fragments[0];
+           if(pi>0){const from=fragment?.from??0;nextPage(from===0?b.pos:groups[from].at,from===0?'block':'row',from===0?null:table);}
+           if(fragment)used+=groups.slice(fragment.from,fragment.to).reduce((sum,g)=>sum+g.h,0);
+          }
+          oversize+=plan.diagnostics.length;
+          continue;
+         }
          if(used&&used+minimum>capacity+EPS)nextPage(b.pos);
          for(const g of groups){
           if(used+g.h>capacity+EPS&&used>0&&index>0&&g.first>=table.headers.length&&table.headerHeight+g.h<=capacity+EPS)nextPage(g.at,'row',table);
