@@ -18,8 +18,8 @@ export async function prepareRelease({source=root,destination,sha}){
  // Refuse existing output, including symlinks; never delete a directory.
  await mkdir(out);
  const files={};
- const manifestPath=runtimeRoot+'runtime-manifest.json',runtime=JSON.parse(await readFile(join(src,manifestPath),'utf8')),runtimeAssets=validateRuntimeManifest(runtime);
- if(runtime.lockHash!==digest(await readFile(join(src,'compiler/package-lock.json'))))throw Error('PDF runtime dependency lock mismatch.');
+ const manifestPath=runtimeRoot+'runtime-manifest.json',pdfRuntime=JSON.parse(await readFile(join(src,manifestPath),'utf8')),runtimeAssets=validateRuntimeManifest(pdfRuntime);
+ if(pdfRuntime.lockHash!==digest(await readFile(join(src,'compiler/package-lock.json'))))throw Error('PDF runtime dependency lock mismatch.');
  for(const [name,info] of Object.entries(runtimeAssets)){const b=await readFile(join(src,runtimeRoot+name));if(b.length!==info.bytes||digest(b)!==info.sha256)throw Error('PDF runtime asset mismatch: '+name);}
  for(const path of [...releaseFiles,manifestPath,...Object.keys(runtimeAssets).map(n=>runtimeRoot+n)]){
   const input=join(src,path),target=join(out,path);
