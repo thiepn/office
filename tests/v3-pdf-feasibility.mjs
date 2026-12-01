@@ -40,6 +40,18 @@ try{
  const replacement='((code)=>{const s=code.trim();if(s==="return 0"||s==="return 0;")return function(){return 0;};if(s==="return true"||s==="return true;")return function(){return true;};throw Error("Unexpected dynamic compiler glue: "+code.slice(0,120));})('+match[1]+')';
  const offset=at+match.index;
  js=js.slice(0,offset)+replacement+js.slice(offset+match[0].length);
+ // A second pinned import was observed invoking Function with arguments.
+ // Diagnostic replacement only: log its bounded signature and reject it,
+ // rather than enabling evaluation or guessing the requested semantics.
+ const argAnchor='__wbg_new_with_args_df9e7125ffe55248',argAt=js.indexOf(argAnchor);
+ if(argAt<0||js.indexOf(argAnchor,argAt+argAnchor.length)>=0)throw Error('Expected exactly one pinned argument-function import.');
+ const argRegion=js.slice(argAt,argAt+800);
+ const argPattern=/new Function\(\s*(getStringFromWasm\d*\(\s*[\w$]+\s*,\s*[\w$]+\s*\))\s*,\s*(getStringFromWasm\d*\(\s*[\w$]+\s*,\s*[\w$]+\s*\))\s*\)/;
+ const argMatch=argPattern.exec(argRegion);
+ if(!argMatch)throw Error('Unexpected pinned argument import body: '+argRegion.slice(0,350));
+ const argOffset=argAt+argMatch.index;
+ const argReplacement='((params,body)=>{throw Error("Unapproved dynamic compiler argument function: "+JSON.stringify({params:params.slice(0,100),body:body.slice(0,200)}));})('+argMatch[1]+','+argMatch[2]+')';
+ js=js.slice(0,argOffset)+argReplacement+js.slice(argOffset+argMatch[0].length);
  await writeFile(join(root,'probe.js'),js);
  console.log('Applied one bounded compiler constant-function shim; no unsafe-eval permission.');
  await writeFile(join(root,'index.html'),'<!doctype html><meta charset="utf-8"><title>Office PDF feasibility</title><script type="module" src="/probe.js"></script><p>Compiler fixture</p>');
