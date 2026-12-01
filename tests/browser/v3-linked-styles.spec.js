@@ -19,3 +19,28 @@ test('linked styles persist and definition changes update all matching paragraph
  await expect(page.getByRole('status')).toHaveText('Saved locally');await page.reload();
  await expect(edit.locator('[data-office-style=body] [data-office-size="18"]')).toHaveCount(2);
 });
+
+test('page footnotes reserve space, follow explicit page breaks and survive reload',async({page})=>{
+ await page.setViewportSize({width:1440,height:1000});
+ await page.goto('/');await page.getByRole('button',{name:'New document',exact:true}).click();
+ const edit=page.locator('.tiptap[contenteditable=true]');
+ await expect(edit).toBeVisible();await edit.click();await page.keyboard.type('First page reference');
+ await page.getByText('Insert',{exact:true}).click();
+ page.once('dialog',d=>d.accept('First page note'));
+ await page.getByRole('button',{name:'Insert footnote',exact:true}).click();
+ await expect(edit.locator('[data-office-page-footnote]')).toHaveText('1. First page note');
+ await page.getByText('Insert',{exact:true}).click();
+ await page.getByRole('button',{name:'Page break after block',exact:true}).click();
+ await edit.locator('p').last().click();await page.keyboard.press('End');await page.keyboard.type('Second page reference');
+ await page.getByText('Insert',{exact:true}).click();
+ page.once('dialog',d=>d.accept('Second page note'));
+ await page.getByRole('button',{name:'Insert footnote',exact:true}).click();
+ const first=edit.locator('.office-layout-gap [data-office-page-footnote]');
+ const last=edit.locator('.office-layout-last [data-office-page-footnote]');
+ await expect(first).toHaveText('1. First page note');
+ await expect(last).toHaveText('2. Second page note');
+ await expect(page.getByRole('status')).toHaveText('Saved locally');await page.reload();
+ await expect(first).toHaveText('1. First page note');
+ await expect(last).toHaveText('2. Second page note');
+ await expect(edit.locator('[data-office-footnote]')).toHaveCount(2);
+});
