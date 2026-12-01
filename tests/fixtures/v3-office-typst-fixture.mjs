@@ -7,6 +7,7 @@ export const officeTypstFixture={version:2,originalMarkdown:'',page:{...PAGE_DEF
  {type:'heading',attrs:{level:1},content:[text('OfficeV3Source heading')]},
  p(text('OfficeV3Latin: Universität Köln. OfficeV3Korean: 수학 연구. Literal #import "never.typ".')),
  {type:'displayEquation',attrs:{latex:'\\int_0^1 x \\mathrm{d}x = \\frac{1}{2}',numbered:false}},
+ p({type:'text',text:'OfficeV3Bold',marks:[{type:'bold'}]},text(' '),{type:'text',text:'OfficeV3Italic',marks:[{type:'italic'}]},text(' '),{type:'text',text:'OfficeV3Sans',marks:[{type:'typography',attrs:{font:'sans',size:11,color:'#202124'}}]},text(' '),{type:'text',text:'OfficeV3Mono',marks:[{type:'code'}]}),
  p(text('A footnote appears on this page.'),{type:'officeFootnote',attrs:{id:noteId,text:'OfficeV3Footnote'}}),
  {type:'table',content:[{type:'tableRow',content:[cell('tableHeader','Label'),cell('tableHeader','Value')]},{type:'tableRow',content:[cell('tableCell','OfficeV3Row'),cell('tableCell','42')]}]},
  {type:'academicBlock',attrs:{id,kind:'theorem',label:'sample'},content:[p(text('OfficeV3Theorem'))]},

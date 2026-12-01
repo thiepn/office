@@ -132,7 +132,7 @@ export function exportTypstProject(rich,{title='Untitled',author='',abstract='',
      return 'table.cell('+args.join(', ')+')['+body+']';
     };
     const h=cells.filter(c=>c.y<head),b=cells.filter(c=>c.y>=head);
-    return '#table(columns: '+width+', '+[...(h.length?['table.header(repeat: true, '+h.map(emit).join(', ')+')']:[]),...b.map(emit)].join(', ')+')\n\n';
+    return '#table(columns: ('+Array(width).fill('1fr').join(', ')+',), '+[...(h.length?['table.header(repeat: true, '+h.map(emit).join(', ')+')']:[]),...b.map(emit)].join(', ')+')\n\n';
    }
    default:throw Error('Unsupported Typst publication node: '+n.type);
   }

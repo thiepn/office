@@ -7,7 +7,7 @@ globalThis.runOfficePdfProbe=async(input)=>{
  // bytes directly and disable default asset fetching. Avoid the upstream
  // Node-oriented dynamic-import fallback altogether.
  const localFonts=async(_mark,{builder})=>{
-  for(const path of ['/latin.ttf','/math.otf','/cjk.ttc']){
+  for(const path of ["/latin.ttf","/latin-bold.ttf","/latin-italic.ttf","/latin-bolditalic.ttf","/sans.ttf","/sans-bold.ttf","/sans-italic.ttf","/sans-bolditalic.ttf","/mono.ttf","/mono-bold.ttf","/mono-italic.ttf","/mono-bolditalic.ttf","/cjk-bold.ttc","/math.otf","/cjk.ttc"]){
    const response=await fetch(new URL(path,location.href),{redirect:'error'});
    if(!response.ok)throw Error('Local font unavailable: '+path);
    await builder.add_raw_font(new Uint8Array(await response.arrayBuffer()));

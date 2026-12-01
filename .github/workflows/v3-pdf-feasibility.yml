@@ -9,6 +9,8 @@ on:
       - 'tests/fixtures/v3-pdf-probe.*'
       - 'tests/fixtures/v3-office-typst-fixture.mjs'
       - 'assets/v3/typst-*.js'
+      - 'assets/v3/manuscript-*.js'
+      - 'assets/v3/paragraph-presets.js'
       - 'assets/rich-format.js'
 permissions:
   contents: read
@@ -24,12 +26,18 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
-      - name: Install isolated pinned compiler probe (not a production dependency)
-        run: npm install --prefix "$RUNNER_TEMP/office-v3-typst" --ignore-scripts --no-audit --no-fund --no-save @myriaddreamin/typst.ts@0.7.0 @myriaddreamin/typst-ts-web-compiler@0.7.0
+      - name: Install isolated pinned compiler probe and capture dependency lock
+        run: |
+          mkdir -p "$RUNNER_TEMP/office-v3-typst" "$RUNNER_TEMP/office-v3-pdf-evidence"
+          printf '%s\n' '{"name":"office-v3-compiler","private":true,"version":"1.0.0","type":"module","dependencies":{"@myriaddreamin/typst.ts":"0.7.0","@myriaddreamin/typst-ts-web-compiler":"0.7.0"}}' > "$RUNNER_TEMP/office-v3-typst/package.json"
+          npm install --prefix "$RUNNER_TEMP/office-v3-typst" --ignore-scripts --no-audit --no-fund
+          cp "$RUNNER_TEMP/office-v3-typst/package.json" "$RUNNER_TEMP/office-v3-pdf-evidence/compiler-package.json"
+          cp "$RUNNER_TEMP/office-v3-typst/package-lock.json" "$RUNNER_TEMP/office-v3-pdf-evidence/compiler-package-lock.json"
+          node -e 'const fs=require("fs"),path=process.argv[1];const lock=JSON.parse(fs.readFileSync(path,"utf8"));console.log("OFFICE_COMPILER_LOCK="+JSON.stringify(lock))' "$RUNNER_TEMP/office-v3-typst/package-lock.json"
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends poppler-utils fonts-dejavu-core fonts-lmodern fonts-noto-cjk fontconfig
+          sudo apt-get install -y --no-install-recommends poppler-utils fonts-dejavu-core fonts-dejavu-extra fonts-lmodern fonts-noto-cjk fontconfig
       - name: Compile isolated browser PDFs with local fonts and restricted CSP
         run: node tests/v3-pdf-feasibility.mjs "$RUNNER_TEMP/office-v3-typst" "$RUNNER_TEMP/office-v3-pdf-evidence"
       - name: Inspect PDF text, physical geometry and render pages

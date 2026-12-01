@@ -33,3 +33,17 @@ for browser in ("chromium", "firefox", "webkit"):
     subprocess.run(["pdftoppm","-r","90","-png",str(office),str(root/(browser+"-office"))],check=True)
     (root/(browser+"-office-pdfinfo.txt")).write_text(oi)
     print("PASS:",browser,"actual Office document projection")
+
+    fonts = run("pdffonts",str(office))
+    for family in ("DejaVuSerif-Bold","DejaVuSerif-Italic","DejaVuSans","DejaVuSansMono","LatinModernMath"):
+        assert family in fonts, (browser,family,fonts)
+    combined=root/(browser+"-manuscript.pdf")
+    ci=run("pdfinfo","-f","1","-l","4",str(combined))
+    assert re.search(r"^Pages:\s+4$",ci,re.M), (browser,ci)
+    ctext=run("pdftotext","-layout",str(combined),"-")
+    for marker in ("Combined manuscript","Theorem 1","Theorem 2","citation [1]","citation [2]","OfficeV3Bibliography"):
+        assert marker in ctext,(browser,marker,ctext)
+    assert ctext.count("OfficeV3Bibliography")==2
+    subprocess.run(["pdftoppm","-r","90","-png",str(combined),str(root/(browser+"-manuscript"))],check=True)
+    (root/(browser+"-manuscript-pdfinfo.txt")).write_text(ci)
+    print("PASS:",browser,"font variants and combined four-page manuscript with global references")

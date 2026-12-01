@@ -6,16 +6,37 @@ import {mkdir,readFile,writeFile,copyFile,mkdtemp,rm} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {execFileSync} from 'node:child_process';
-import {officeTypstProject} from './fixtures/v3-office-typst-fixture.mjs';
+import {officeTypstProject,officeTypstFixture} from './fixtures/v3-office-typst-fixture.mjs';
+import {create} from '../assets/model.js';
+import {createManuscript,reviseManuscript} from '../assets/v3/manuscript-model.js';
+import {exportManuscriptProject} from '../assets/v3/manuscript-export.js';
 const prefix=resolve(process.argv[2]??'.'),output=resolve(process.argv[3]??'v3-pdf-evidence');
 const root=await mkdtemp(join(tmpdir(),'office-v3-pdf-'));
 await mkdir(output,{recursive:true});
 const project=officeTypstProject(),officeInput={source:project.source,assets:Object.fromEntries(Object.entries(project.assets).map(([k,v])=>[k,Array.from(v)]))};
 await writeFile(join(output,'office-generated.typ'),project.source);
+const date='2026-01-01T00:00:00Z',first=create('fixture-chapter-a','First chapter','',date,officeTypstFixture,true),second=create('fixture-chapter-b','Second chapter','',date,officeTypstFixture,true);
+const manuscript=reviseManuscript(createManuscript('fixture-project','Combined manuscript',date),{template:'article',chapterIds:[first.id,second.id]},date);
+const assembled=await exportManuscriptProject({project:manuscript,records:[first,second]});
+const manuscriptInput={source:assembled.source,assets:Object.fromEntries(Object.entries(assembled.assets).map(([k,v])=>[k,Array.from(v)]))};
+await writeFile(join(output,'manuscript-generated.typ'),assembled.source);
+await writeFile(join(output,'manuscript-manifest.json'),JSON.stringify(assembled.manifest,null,2));
 const source=await readFile(new URL('./fixtures/v3-pdf-probe.typ',import.meta.url),'utf8');
 const font=(name)=>execFileSync('fc-match',['-f','%{file}',name],{encoding:'utf8'}).trim();
 const sources={
  'latin.ttf':font('DejaVu Serif'),
+ "latin-bold.ttf":font("DejaVu Serif:style=Bold"),
+ "latin-italic.ttf":font("DejaVu Serif:style=Italic"),
+ "latin-bolditalic.ttf":font("DejaVu Serif:style=Bold Italic"),
+ "sans.ttf":font("DejaVu Sans:style=Book"),
+ "sans-bold.ttf":font("DejaVu Sans:style=Bold"),
+ "sans-italic.ttf":font("DejaVu Sans:style=Oblique"),
+ "sans-bolditalic.ttf":font("DejaVu Sans:style=Bold Oblique"),
+ "mono.ttf":font("DejaVu Sans Mono:style=Book"),
+ "mono-bold.ttf":font("DejaVu Sans Mono:style=Bold"),
+ "mono-italic.ttf":font("DejaVu Sans Mono:style=Oblique"),
+ "mono-bolditalic.ttf":font("DejaVu Sans Mono:style=Bold Oblique"),
+ "cjk-bold.ttc":font("Noto Serif CJK KR:style=Bold"),
  'math.otf':'/usr/share/texmf/fonts/opentype/public/lm-math/latinmodern-math.otf',
  'cjk.ttc':font('Noto Serif CJK KR'),
  'compiler.wasm':join(prefix,'node_modules/@myriaddreamin/typst-ts-web-compiler/pkg/typst_ts_web_compiler_bg.wasm')
@@ -61,7 +82,7 @@ try{
  await writeFile(join(root,'probe.js'),js);
  console.log('Applied one bounded compiler constant-function shim; no unsafe-eval permission.');
  await writeFile(join(root,'index.html'),'<!doctype html><meta charset="utf-8"><title>Office PDF feasibility</title><script type="module" src="/probe.js"></script><p>Compiler fixture</p>');
- const types={'/':'text/html','/probe.js':'text/javascript','/compiler.wasm':'application/wasm','/latin.ttf':'font/ttf','/math.otf':'font/otf','/cjk.ttc':'font/collection'};
+ const types={'/':'text/html','/probe.js':'text/javascript',...Object.fromEntries(Object.keys(sources).map(n=>['/'+n,n.endsWith('.wasm')?'application/wasm':n.endsWith('.ttf')?'font/ttf':n.endsWith('.otf')?'font/otf':'font/collection']))};
  const csp="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; font-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
  server=createServer(async(req,res)=>{
   try{
@@ -90,6 +111,9 @@ try{
    const office=Uint8Array.from(await page.evaluate(input=>globalThis.runOfficePdfProbe(input),officeInput));
    if(external.length||errors.length||new TextDecoder().decode(office.slice(0,5))!=='%PDF-')throw Error('Office projection failed '+name);
    await writeFile(join(output,name+'-office.pdf'),office);console.log(name+' generated Office PDF bytes: '+office.length);
+   const combined=Uint8Array.from(await page.evaluate(input=>globalThis.runOfficePdfProbe(input),manuscriptInput));
+   if(external.length||errors.length||new TextDecoder().decode(combined.slice(0,5))!=='%PDF-')throw Error('Manuscript projection failed '+name);
+   await writeFile(join(output,name+'-manuscript.pdf'),combined);console.log(name+' combined manuscript PDF bytes: '+combined.length);
   }finally{await browser.close();}
  }
 }finally{

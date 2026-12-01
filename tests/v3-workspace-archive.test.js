@@ -39,3 +39,10 @@ test('archive stores exact binary assets separately and retains metadata and rev
  assert.ok(!JSON.stringify(roundtrip.v3Documents).includes(png));assert.ok(!JSON.stringify(roundtrip.v3Revisions).includes(png));
  await assert.rejects(createWorkspaceArchive({...s,v3Assets:[]}),/Missing native image asset/);
 });
+
+test('legacy v1 native ZIP remains readable as the new empty project profile',async()=>{
+ const original=await snapshot(),bytes=await createWorkspaceArchive(original),zip=await readWordPackage(bytes),files={};
+ for(const n of zip.names)files[n]=await zip.get(n,true,true);
+ const manifest=JSON.parse(new TextDecoder().decode(files['manifest.json']));manifest.version=1;manifest.profile='compatible-3';files['manifest.json']=JSON.stringify(manifest);
+ assert.deepEqual(await parseWorkspaceArchive(zipStore(files)),original);
+});
