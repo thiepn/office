@@ -20,7 +20,7 @@ const sources={
 let server;
 try{
  for(const [name,path] of Object.entries(sources))await copyFile(path,join(root,name));
- // The pinned glue's observed dynamic function body is exactly "return 0".
+ // The pinned glue's observed dynamic function bodies are "return 0" and "return true".
  // Replace only that specific import with an equivalent constant function;
  // reject all other source strings, retain the original CSP, and fail if the
  // expected upstream pattern changes. This is a feasibility-only transformation.
@@ -37,7 +37,7 @@ try{
  const pattern=/new Function\(\s*(getStringFromWasm\d*\(\s*[\w$]+\s*,\s*[\w$]+\s*\))\s*\)/;
  const match=pattern.exec(region);
  if(!match)throw Error('Unexpected pinned import body: '+region.slice(0,320));
- const replacement='((code)=>{if(code.trim()!=="return 0"&&code.trim()!=="return 0;")throw Error("Unexpected dynamic compiler glue: "+code.slice(0,120));return function(){return 0;};})('+match[1]+')';
+ const replacement='((code)=>{const s=code.trim();if(s==="return 0"||s==="return 0;")return function(){return 0;};if(s==="return true"||s==="return true;")return function(){return true;};throw Error("Unexpected dynamic compiler glue: "+code.slice(0,120));})('+match[1]+')';
  const offset=at+match.index;
  js=js.slice(0,offset)+replacement+js.slice(offset+match[0].length);
  await writeFile(join(root,'probe.js'),js);
