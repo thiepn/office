@@ -4,7 +4,7 @@ import {isEquation,validateEquation,equationRecovery,EQUATION_COUNT_LIMIT} from 
 import {academicIndex,validateAcademicAttrs,academicText} from './academic-format.js';
 import {researchIndex,validateResearchAttrs,citationText,bibliographyText,sourceText} from './research-format.js';
 import {validatePageSettings,validImage,validateV2Mark,validGuestTypography,validParagraphValue,validFootnote,footnoteIndex,validateSection,SECTION_LIMIT} from './page-format.js';
-import {validateLinkedStyles,availableParagraphStyles,availableCharacterStyles} from './v3/paragraph-presets.js';
+import {validateLinkedStyles,availableParagraphStyles,availableCharacterStyles,blockStylePreset} from './v3/paragraph-presets.js';
 export const RICH_VERSION=1;
 const nodes=new Set(['doc','paragraph','text','heading','blockquote','bulletList','orderedList','listItem','codeBlock','hardBreak','horizontalRule','table','tableRow','tableHeader','tableCell','inlineEquation','displayEquation','academicBlock','academicReference','researchCatalog','researchCitation']);
 const marks=new Set(['bold','italic','code','strike','underline','link','typography']);
@@ -29,11 +29,12 @@ export function validateRich(rich,guest=false){
   if(isEquation(n.type)){if(n.type==='inlineEquation'?!['paragraph','heading'].includes(parent):!['doc','blockquote','listItem','tableCell','tableHeader','academicBlock'].includes(parent))throw Error('Invalid equation placement.');validateEquation(n.type,n.attrs);if(++equations>EQUATION_COUNT_LIMIT||n.text!==undefined||n.marks!==undefined||n.content!==undefined)throw Error('Invalid equation node or equation limit exceeded.');text+=n.attrs.latex.length;return;}
   if(n.type==='researchCatalog'||n.type==='researchCitation'){validateResearchAttrs(n.type,n.attrs);if(n.content!==undefined||n.text!==undefined||n.marks!==undefined)throw Error('Invalid research node.');return;}
   if(n.type==='academicReference'){validateAcademicAttrs(n.type,n.attrs);if(n.text!==undefined||n.marks!==undefined||n.content!==undefined)throw Error('Invalid reference node.');return;}
-  if(n.type==='academicBlock'){validateAcademicAttrs(n.type,n.attrs);if(n.text!==undefined||n.marks!==undefined||!Array.isArray(n.content))throw Error('Invalid academic block.');for(const c of n.content)visit(c,depth+1,n.type);return;}
+  if(n.type==='academicBlock'){validateAcademicAttrs(n.type,n.attrs);if(Object.hasOwn(n.attrs,'officeBlockStyleId')){if(!v3||!linked||typeof n.attrs.officeBlockStyleId!=='string')throw Error('Unsupported academic style reference.');blockStylePreset('academic',n.attrs.officeBlockStyleId,linked);}if(n.text!==undefined||n.marks!==undefined||!Array.isArray(n.content))throw Error('Invalid academic block.');for(const c of n.content)visit(c,depth+1,n.type);return;}
   if(n.attrs!==undefined){
    if(!n.attrs||typeof n.attrs!=='object'||Array.isArray(n.attrs))throw new Error('Invalid node attributes.');
    for(const [k,v] of Object.entries(n.attrs)){
     if(v3&&n.type==='doc'&&depth===0&&k==='officeStyles'&&v!==null&&v===linked)continue;
+    if(v3&&n.type==='table'&&k==='officeBlockStyleId'&&typeof v==='string'&&linked){blockStylePreset('table',v,linked);continue;}
     if(v3&&['paragraph','heading'].includes(n.type)&&k==='officeStyleId'&&typeof v==='string'&&linked){if(!linkedIds.has(v))throw Error('Unknown paragraph preset.');continue;}
     if(['paragraph','heading'].includes(n.type)&&k==='officeAlign'&&(v===null||ALIGN.includes(v)))continue;
     if(['paragraph','heading'].includes(n.type)&&k==='officeSpacing'&&(v===null||SPACING.includes(v)))continue;

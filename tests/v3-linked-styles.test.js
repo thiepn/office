@@ -29,3 +29,9 @@ test('guest character identity validates, persists, and does not change Account 
  assert.throws(()=>validateRich({...r,version:2},true));
  text.marks[1].attrs.id='body';assert.throws(()=>validateRich(r,true),/Unknown character style/);
 });
+
+test('guest V3 block style references survive native recovery and reject incompatible style IDs',async()=>{
+ const r=v3();r.content.content.push({type:'table',attrs:{officeBlockStyleId:'table-grid'},content:[{type:'tableRow',content:[{type:'tableCell',content:[{type:'paragraph'}]}]}]},{type:'academicBlock',attrs:{id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',kind:'theorem',label:'stable',officeBlockStyleId:'theorem'},content:[{type:'paragraph'}]});
+ assert.equal(validateRich(r,true),r);const record=create('blocks','Blocks','', '2026-01-01T00:00:00Z',r,true);assert.deepEqual(await recoverNativeRecord(await packNativeRecord(record)),record);
+ r.content.content[1].attrs.officeBlockStyleId='theorem';assert.throws(()=>validateRich(r,true),/Unknown block style/);
+});

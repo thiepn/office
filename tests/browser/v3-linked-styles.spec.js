@@ -62,3 +62,19 @@ test('linked character styles persist and propagate without changing unrelated t
  await expect(edit.locator('[data-office-size="18"]')).toHaveText('Linked text');await expect(page.getByRole('status')).toHaveText('Saved locally');await page.reload();
  await expect(linked).toHaveText('Linked text');await expect(edit.locator('[data-office-size="18"]')).toHaveText('Linked text');
 });
+
+test('linked table and academic styles render, update and persist',async({page})=>{
+ await page.goto('/');const id=await page.evaluate(async()=>{
+  const {openOffice}=await import('/assets/store.js'),{PAGE_DEFAULTS}=await import('/assets/page-format.js'),{defaultLinkedStyles}=await import('/assets/v3/paragraph-presets.js');
+  const store=await openOffice(),p=t=>({type:'paragraph',content:[{type:'text',text:t}]});
+  const rich={version:3,originalMarkdown:'',page:{...PAGE_DEFAULTS},content:{type:'doc',attrs:{officeStyles:defaultLinkedStyles()},content:[{type:'table',attrs:{officeBlockStyleId:'table-grid'},content:[{type:'tableRow',content:[{type:'tableCell',content:[p('Styled cell')]}]}]},{type:'academicBlock',attrs:{id:crypto.randomUUID(),kind:'theorem',label:'stable',officeBlockStyleId:'theorem'},content:[p('Styled proof')]}]}};
+  const record=await store.add('Linked block fixture','',rich);store.close();return record.id;
+ });
+ await page.goto('/docs/?id='+id);const edit=page.locator('.tiptap[contenteditable=true]');
+ const table=edit.locator('[data-office-block-style=table-grid]'),theorem=edit.locator('[data-office-block-style=theorem]');
+ await expect(table).toContainText('Styled cell');await expect(theorem).toContainText('Styled proof');
+ await edit.getByText('Styled cell',{exact:true}).click();
+ await page.getByText('Format',{exact:true}).click();await page.getByRole('button',{name:'Table styles',exact:true}).click();const d=page.getByRole('dialog',{name:'Table styles'});
+ await d.getByLabel('Block background').fill('#f0d9b5');await d.getByRole('button',{name:'Update block style'}).click();await expect(d.getByText('Linked block style updated.')).toBeVisible();await d.getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(table.locator('td')).toHaveCSS('background-color','rgb(240, 217, 181)');await expect(page.getByRole('status')).toHaveText('Saved locally');await page.reload();await expect(table.locator('td')).toHaveCSS('background-color','rgb(240, 217, 181)');await expect(theorem).toContainText('Theorem 1');
+});

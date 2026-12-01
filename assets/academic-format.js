@@ -8,7 +8,7 @@ export const kindName=k=>k[0].toUpperCase()+k.slice(1);
 export function validateAcademicAttrs(type,a){
  if(!a||typeof a!=='object'||Array.isArray(a))throw Error('Invalid academic attributes.');
  if(type==='academicBlock'){
-  if(Object.keys(a).sort().join(',')!=='id,kind,label'||typeof a.id!=='string'||!idPattern.test(a.id)||!ACADEMIC_KINDS.includes(a.kind)||typeof a.label!=='string'||!labelPattern.test(a.label))throw Error('Invalid academic block ID, kind or label.');
+  if(!['id,kind,label','id,kind,label,officeBlockStyleId'].includes(Object.keys(a).sort().join(','))||(a.officeBlockStyleId!=null&&(typeof a.officeBlockStyleId!=='string'||!/^[a-z][a-z0-9-]{0,63}$/.test(a.officeBlockStyleId)))||typeof a.id!=='string'||!idPattern.test(a.id)||!ACADEMIC_KINDS.includes(a.kind)||typeof a.label!=='string'||!labelPattern.test(a.label))throw Error('Invalid academic block ID, kind or label.');
  }else if(type==='academicReference'){
   if(Object.keys(a).join(',')!=='targetId'||typeof a.targetId!=='string'||!idPattern.test(a.targetId))throw Error('Invalid academic reference target.');
  }else throw Error('Unknown academic type.');

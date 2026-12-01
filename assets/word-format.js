@@ -108,6 +108,7 @@ export function exportWord(rich){
    return (n.content??[]).map(item=>{if(item.type!=='listItem'||item.content?.length!==1||item.content[0].type!=='paragraph')fail('Nested or multi-paragraph lists require native Office export.');return paragraph(item.content[0],id);}).join('');
   }
   if(n.type==='table'){
+   if(n.attrs?.officeBlockStyleId)fail('Linked table styling requires native Office or PDF export. Unlink the style before Word export.');
    const rows=n.content??[];if(!rows.length||rows.length>500)fail('Unsupported table dimensions.');
    const grid=Array.from(rows,()=>[]),widths=[];let cols=0;
    for(let r=0;r<rows.length;r++){

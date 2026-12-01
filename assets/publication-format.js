@@ -76,11 +76,11 @@ export function exportPublication(rich,{title='Untitled',author='',template='art
    case 'codeBlock':return env('quote',cmd('ttfamily','')+(n.content??[]).map(c=>texText(c.text).replace(/ /g,'\\ ')).join('')+'\\par');
    case 'inlineEquation':return '\\('+publicationMath(n.attrs.latex)+'\\)';
    case 'displayEquation':return env(n.attrs.numbered?'equation':'equation*',publicationMath(n.attrs.latex)+(n.attrs.numbered&&n.attrs.id?'\n'+cmd('label',key('eq',n.attrs.id)):''));
-   case 'academicBlock':{const {id,kind,label}=n.attrs;const anchor=kind==='proof'?cmd('hypertarget',key('office',id))+'{}':cmd('label',key('office',id));return env(kind,anchor+'\n'+children().trimEnd());}
+   case 'academicBlock':{if(n.attrs?.officeBlockStyleId)warn('Publication template overrides linked academic styling.');const {id,kind,label}=n.attrs;const anchor=kind==='proof'?cmd('hypertarget',key('office',id))+'{}':cmd('label',key('office',id));return env(kind,anchor+'\n'+children().trimEnd());}
    case 'academicReference':{const t=targets.get(n.attrs.targetId);if(!t){warn('Unresolved academic reference: '+n.attrs.targetId);return '\\textbf{[Unresolved reference]}';}if(t.kind==='equation')return 'Equation~'+cmd('eqref',key('eq',t.id));return t.kind==='proof'?'\\hyperlink{'+key('office',t.id)+'}{'+texText('Proof ['+t.label+']')+'}':kindName(t.kind)+'~'+cmd('ref',key('office',t.id));}
    case 'researchCitation':{const id=n.attrs.sourceId;if(!research.sources.has(id)){warn('Missing citation: '+id);return '\\textbf{[Missing citation]}';}return cmd('cite',key('cite',id));}
    case 'researchCatalog':return ''; // one bibliography at the end, independent of catalogue position
-   case 'table':return publicationTable(n,c=>walk(c,depth+1),warn);
+   case 'table':if(n.attrs?.officeBlockStyleId)warn('Publication template overrides linked table styling.');return publicationTable(n,c=>walk(c,depth+1),warn);
    default:throw Error('Unsupported publication node: '+n.type);
   }
  }

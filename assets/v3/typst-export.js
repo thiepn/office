@@ -1,6 +1,7 @@
 // Safe, local, read-only publishing projection. Source strings are quoted,
 // never interpreted as Typst markup. The generated project is self-contained.
 import {validateRich} from '../rich-format.js';
+import {blockStylePreset} from './paragraph-presets.js';
 import {academicIndex,targetText} from '../academic-format.js';
 import {researchIndex,sourceText,citationText} from '../research-format.js';
 import {DEFAULT_LAYOUT,pageWidth} from '../authoring-format.js';
@@ -76,6 +77,8 @@ export function exportTypstProject(rich,{title='Untitled',author='',abstract='',
   }
   return s;
  }
+ function blockStyle(n,kind){return n.attrs?.officeBlockStyleId?blockStylePreset(kind,n.attrs.officeBlockStyleId,rich.content.attrs.officeStyles):null;}
+ function styledText(p,body){if(!p)return body;const args=[];if(p.font)args.push('font: ('+q(fonts[p.font])+', "Noto Serif CJK KR")');if(p.sizePt)args.push('size: '+p.sizePt+'pt');if(p.color)args.push('fill: rgb('+q(p.color)+')');return args.length?'#set text('+args.join(', ')+')\n'+body:body;}
  function walk(n){
   const a=n.attrs??{},children=()=> (n.content??[]).map(walk).join('');
   switch(n.type){
@@ -113,7 +116,7 @@ export function exportTypstProject(rich,{title='Untitled',author='',abstract='',
     if(a.numbered){numbered++;return '#block[\n#set math.equation(numbering: "(1)")\n$ '+math+' $\n]'+anchor+'\n\n';}
     return '$ '+math+' $\n\n';
    }
-   case 'academicBlock':return '#block(fill: rgb("#f4f6fa"), inset: 8pt, radius: 3pt, width: 100%)[#strong['+text(targetText(targets.get(a.id)))+']\n\n'+children()+'] '+label(a.id)+'\n\n';
+   case 'academicBlock':{const p=blockStyle(n,'academic');const args=['fill: rgb('+q(p?.background??'#f4f6fa')+')','inset: 8pt','radius: 3pt','width: 100%'];if(p?.borderWidthPt!==undefined||p?.borderColor)args.push('stroke: '+(p.borderWidthPt??1)+'pt + rgb('+q(p.borderColor??'#6485b6')+')');return '#block('+args.join(', ')+')['+styledText(p,'#strong['+text(targetText(targets.get(a.id)))+']\n\n'+children())+'] '+label(a.id)+'\n\n';}
    case 'academicReference':{const t=targets.get(a.targetId);if(!t)throw Error('Unresolved academic reference: '+a.targetId);return wrap('link('+label(t.id)+')',text(targetText(t)));}
    case 'researchCitation':if(!research.sources.has(a.sourceId))throw Error('Missing publication citation source: '+a.sourceId);return wrap('link('+citeLabel(a.sourceId)+')',text(citationText(research,a.sourceId)));
    case 'researchCatalog':return '';
@@ -123,7 +126,8 @@ export function exportTypstProject(rich,{title='Untitled',author='',abstract='',
     return '#image('+q(path)+', width: '+Math.min(maxPt,a.width*.75).toFixed(2)+'pt, alt: '+q(a.alt)+')\n\n';
    }
    case 'table':{
-    const {width,head,cells}=tableGrid(n);
+    const {width,head,cells}=tableGrid(n),p=blockStyle(n,'table'),styleArgs=[];
+    if(p){if(p.background)styleArgs.push('fill: rgb('+q(p.background)+')');if(p.borderWidthPt!==undefined||p.borderColor)styleArgs.push('stroke: '+(p.borderWidthPt??.5)+'pt + rgb('+q(p.borderColor??'#d1d5db')+')');if(p.cellPaddingPt!==undefined)styleArgs.push('inset: '+p.cellPaddingPt+'pt');}
     const emit=c=>{
      if(c.cell.content?.some(x=>['heading','table','officeSectionBreak','officePageBreak'].includes(x.type)))throw Error('Unsupported nested publication table content.');
      if(c.cell.attrs?.colwidth?.some(x=>x>0))warnings.add('Table column widths are normalized to equal widths.');
@@ -133,7 +137,7 @@ export function exportTypstProject(rich,{title='Untitled',author='',abstract='',
      return 'table.cell('+args.join(', ')+')['+body+']';
     };
     const h=cells.filter(c=>c.y<head),b=cells.filter(c=>c.y>=head);
-    return '#table(columns: ('+Array(width).fill('1fr').join(', ')+',), '+[...(h.length?['table.header(repeat: true, '+h.map(emit).join(', ')+')']:[]),...b.map(emit)].join(', ')+')\n\n';
+    return (p?'#block['+styledText(p,''):'')+'#table(columns: ('+Array(width).fill('1fr').join(', ')+',), '+(styleArgs.length?styleArgs.join(', ')+', ':'')+[...(h.length?['table.header(repeat: true, '+h.map(emit).join(', ')+')']:[]),...b.map(emit)].join(', ')+')'+(p?']':'')+'\n\n';
    }
    default:throw Error('Unsupported Typst publication node: '+n.type);
   }

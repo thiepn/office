@@ -7,6 +7,7 @@ import {PAGE_DEFAULTS} from '../page-format.js';
 import {DEFAULT_LAYOUT} from '../authoring-format.js';
 import {sha256,recordFingerprint} from './legacy-bridge.js';
 import {exportTypstProject} from './typst-export.js';
+import {defaultLinkedStyles,blockStylePreset} from './paragraph-presets.js';
 const utf=new TextEncoder();
 async function namespacedId(docId,kind,old){
  const h=await sha256(utf.encode(docId+'\u0000'+kind+'\u0000'+old));
@@ -15,7 +16,7 @@ async function namespacedId(docId,kind,old){
 export async function exportManuscriptProject({project,records}){
  validateManuscript(project);
  if(!project.chapterIds.length||!Array.isArray(records)||records.length!==project.chapterIds.length)throw Error('Add at least one available structured chapter.');
- const content=[],sources=[],provenance=[];let first=null;
+ const content=[],sources=[],provenance=[],registry=defaultLinkedStyles(),blockIds=new Map();let first=null;
  for(const [index,record] of records.entries()){
   validateSyncDocument(record,true);
   if(record.id!==project.chapterIds[index]||record.trashed||!record.rich)throw Error('Manuscript chapter is unavailable or not structured: '+project.chapterIds[index]);
@@ -31,6 +32,7 @@ export async function exportManuscriptProject({project,records}){
    const out={...node};if(node.marks){out.marks=node.marks.filter(m=>m.type!=='officeCharacterStyle');if(!out.marks.length)delete out.marks;}
    if(node.attrs){
     const attrs={...node.attrs};delete attrs.officeStyleId;delete attrs.officeStyles;
+    if(attrs.officeBlockStyleId){const kind=node.type==='table'?'table':'academic',key=index+':'+attrs.officeBlockStyleId;let id=blockIds.get(key);if(!id){id='chapter-style-'+blockIds.size;blockIds.set(key,id);registry.styles.push({id,name:'Chapter '+(index+1)+' '+kind+' style',kind,basedOn:null,properties:blockStylePreset(kind,attrs.officeBlockStyleId,rich.content.attrs.officeStyles)});}attrs.officeBlockStyleId=id;}
     if(node.type==='academicBlock'){
      attrs.id=await mapId('target',attrs.id);
      attrs.label='ch'+(index+1)+'-'+attrs.label.slice(0,43)+'-'+attrs.id.slice(0,8);
@@ -47,7 +49,7 @@ export async function exportManuscriptProject({project,records}){
   provenance.push({documentId:record.id,title:record.title,revision:record.revision,sha256:await recordFingerprint(record)});
  }
  if(sources.length)content.push({type:'researchCatalog',attrs:{sources}});
- const combined={version:2,originalMarkdown:'',layout:first.layout,page:first.page,content:{type:'doc',content}};
+ const combined={version:blockIds.size?3:2,originalMarkdown:'',layout:first.layout,page:first.page,content:{type:'doc',...(blockIds.size?{attrs:{officeStyles:registry}}:{}),content}};
  // Explicit aggregate bounds use the existing validated document grammar. No
  // source is silently dropped if a large manuscript exceeds this profile.
  validateRich(combined,true);

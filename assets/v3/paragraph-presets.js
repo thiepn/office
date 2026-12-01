@@ -3,7 +3,7 @@ import {compileStyleRegistry,defaultStyleRegistry} from './styles.js';
 import {validGuestTypography,validParagraphValue,validPointSize} from '../page-format.js';
 import {SPACING,ALIGN} from '../authoring-format.js';
 export function defaultLinkedStyles(){
- const r=defaultStyleRegistry();r.defaults.paragraph.lineHeight=1.25;return r;
+ const r=defaultStyleRegistry();r.defaults.paragraph.lineHeight=1.25;r.styles.push({id:'table-grid',name:'Grid table',kind:'table',basedOn:null,properties:{background:'#ffffff'}});return r;
 }
 export function availableParagraphStyles(registry=defaultLinkedStyles()){
  return registry.styles.filter(s=>s.kind==='paragraph').map(s=>({id:s.id,name:s.name}));
@@ -29,6 +29,7 @@ export function normalizeLinkedContent(node){
   const attrs={...node.attrs};
   if(attrs.officeStyleId==null)delete attrs.officeStyleId;
   if(attrs.officeStyles==null)delete attrs.officeStyles;
+  if(attrs.officeBlockStyleId==null)delete attrs.officeBlockStyleId;
   if(Object.keys(attrs).length)out.attrs=attrs;else delete out.attrs;
  }
  if(node.content)out.content=node.content.map(normalizeLinkedContent);
@@ -163,4 +164,39 @@ export function changeStyleDefinition(state,id,properties,{name=null,create=fals
   const {from,to,empty}=state.selection;
   if(empty)throw Error('Select the text to unlink.');
   return state.tr.removeMark(from,to,state.schema.marks.officeCharacterStyle);
+ }
+
+ // Linked table and academic styles are independent of text marks.
+ export function availableBlockStyles(kind,registry=defaultLinkedStyles()){
+  if(!['table','academic'].includes(kind))throw Error('Invalid block style kind.');
+  return registry.styles.filter(s=>s.kind===kind).map(s=>({id:s.id,name:s.name}));
+ }
+ export function blockStylePreset(kind,id,registry=defaultLinkedStyles()){
+  if(!availableBlockStyles(kind,registry).some(s=>s.id===id))throw Error('Unknown block style.');
+  const p=compileStyleRegistry(registry).resolve(kind,id);
+  const keys=['font','sizePt','color','background','borderColor','borderWidthPt',...(kind==='table'?['cellPaddingPt']:[])];
+  if(Object.keys(p).some(k=>!keys.includes(k))||!validGuestTypography({font:p.font??null,size:p.sizePt??null,color:p.color?.toLowerCase()??null}))throw Error('Block style cannot be represented in the current editor.');
+  return p;
+ }
+ export function currentStyledBlock(state,kind){
+  const type=kind==='table'?'table':'academicBlock',s=state.selection;
+  if(s.node?.type.name===type)return {pos:s.from,node:s.node};
+  for(let d=s.$from.depth;d>0;d--)if(s.$from.node(d).type.name===type)return {pos:s.$from.before(d),node:s.$from.node(d)};
+  return null;
+ }
+ export function applyBlockStyle(state,kind,id){
+  const target=currentStyledBlock(state,kind);if(!target)throw Error('Place the cursor inside the '+kind+' block.');
+  const registry=linkedStyles(state);if(id!==null)blockStylePreset(kind,id,registry);
+  return state.tr.setDocAttribute('officeStyles',registry).setNodeMarkup(target.pos,undefined,{...target.node.attrs,officeBlockStyleId:id});
+ }
+ export function changeBlockStyleDefinition(state,kind,id,properties,{name=null,create=false}={}){
+  const next=JSON.parse(JSON.stringify(linkedStyles(state)));let definition=next.styles.find(s=>s.id===id);
+  if(create){if(definition)throw Error('Style identity already exists.');definition={id,name,kind,basedOn:null,properties:{}};next.styles.push(definition);}
+  if(!definition||definition.kind!==kind)throw Error('Unknown block style.');
+  if(name!==null)definition.name=name;
+  definition.properties={...definition.properties,...properties};validateLinkedStyles(next);
+  blockStylePreset(kind,id,next);
+  // Validate inherited definitions actually used by blocks before committing.
+  state.doc.descendants(n=>{if(n.attrs?.officeBlockStyleId)blockStylePreset(n.type.name==='table'?'table':'academic',n.attrs.officeBlockStyleId,next);});
+  return state.tr.setDocAttribute('officeStyles',next);
  }

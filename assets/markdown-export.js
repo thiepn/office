@@ -32,6 +32,7 @@ export function exportMarkdown(rich){
  }
  const text=n=>(n.content??[]).map(inline).join('');
  function block(n){
+  if(n.attrs?.officeBlockStyleId)warnings.add('Linked block styles are not included.');
   if(['paragraph','heading'].includes(n.type)){
    if(Object.entries(n.attrs??{}).some(([k,v])=>k!=='level'&&v!==null&&v!==0))warnings.add('Paragraph alignment, indentation and spacing are not included.');
    return (n.type==='heading'?'#'.repeat(n.attrs.level)+' ':'')+text(n);

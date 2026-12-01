@@ -23,7 +23,7 @@ export const AcademicBlock=Node.create({
  addNodeView(){return ({node,decorations,view,getPos})=>{
   const doc=view.dom.ownerDocument,dom=doc.createElement('section'),head=doc.createElement('div'),caption=doc.createElement('strong'),label=doc.createElement('span'),contentDOM=doc.createElement('div');
   dom.className='office-academic-block';head.className='office-academic-header';head.contentEditable='false';caption.className='office-academic-caption';label.className='office-academic-label';head.append(caption,label);contentDOM.className='office-academic-body';dom.append(head,contentDOM);
-  function update(n,d){if(n.type.name!=='academicBlock')return false;dom.dataset.academicId=n.attrs.id;dom.dataset.academicKind=n.attrs.kind;caption.textContent=d[0]?.spec.caption??kindName(n.attrs.kind);label.textContent=n.attrs.label;return true;}
+  function update(n,d){if(n.type.name!=='academicBlock')return false;dom.dataset.academicId=n.attrs.id;dom.dataset.academicKind=n.attrs.kind;caption.textContent=d.find(x=>x.spec.caption)?.spec.caption??kindName(n.attrs.kind);label.textContent=n.attrs.label;return true;}
   update(node,decorations);
   const select=e=>{if(e.button!==0)return;const pos=getPos();if(typeof pos!=='number')return;e.preventDefault();view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc,pos)));view.focus();};
   head.addEventListener('mousedown',select);
@@ -83,7 +83,7 @@ export function createAcademicDialog(doc,container,validateContent,onError){
    const tr=editor.state.tr;
    if(mode==='block'){
     const attrs={id,kind:kind.value,label:label.value};
-    if(editing)tr.setNodeMarkup(editing.pos,undefined,attrs);
+    if(editing)tr.setNodeMarkup(editing.pos,undefined,{...editing.node.attrs,...attrs});
     else{
      const block=editor.schema.node('academicBlock',attrs,[editor.schema.node('paragraph')]);
      // Add after the current root child, preserving all selected content and other blocks.
