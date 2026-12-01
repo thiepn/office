@@ -107,3 +107,6 @@ No V3 release qualification until complete agreed P0/P1 implementation, includin
 
 ## Linked style geometry and targeted browser acceptance
 - Existing paragraph-style editor now exposes alignment, both indents, first-line/hanging indent and before/after spacing. Definition updates use the existing registry transaction and retain distinct direct overrides. Uniform explicitly formatted text may use measured line fragmentation; mixed font metrics still fall back conservatively. New browser cases exercise long note-bearing paragraphs, mixed section header widths, multiline note continuation and exact text preservation across reload. Browser qualification pending.
+
+## Exact-HEAD footnote fixture correction
+- At 4d5337b, 237 browser cases passed and six new cases failed before testing pagination: their fixture navigated to the library (`/?id=`) rather than the editor (`/docs/?id=`), as confirmed by the application route and actual CI logs. Corrected only the navigation; all assertions retained. Include targeted browser failure evidence in existing artifact. Compiler packaging, MPL inspection and direct PDF tests passed; not yet full regression qualified.

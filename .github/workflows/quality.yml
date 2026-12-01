@@ -89,7 +89,11 @@ jobs:
         if: always()
         with:
           name: office-v2-rendered-evidence
-          path: test-results/**/v2-*
+          path: |
+            test-results/**/v2-*
+            test-results/v3-page-footnote-fragments-*/error-context.md
+            test-results/v3-page-footnote-fragments-*/test-failed-*.png
+            test-results/v3-page-footnote-fragments-*/trace.zip
           if-no-files-found: warn
           retention-days: 3
       - uses: actions/upload-artifact@v4

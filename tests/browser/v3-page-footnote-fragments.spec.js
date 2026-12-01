@@ -19,7 +19,7 @@ async function openFixture(page,kind){
   const rich={version:2,originalMarkdown:'',layout:{paper:'A4',orientation:'portrait',margin:20},page:{...PAGE_DEFAULTS,header:'Portrait header',footer:'Portrait footer',pageNumbers:true},content:{type:'doc',content}};
   const record=await s.add('Measured note fixture','',rich);s.close();return {id:record.id,notes:notes.map(n=>n.attrs)};
  },kind);
- await page.goto('/?id='+encodeURIComponent(data.id));const edit=page.locator('.tiptap[contenteditable=true]');await expect(edit).toBeVisible();return {edit,...data};
+ await page.goto('/docs/?id='+encodeURIComponent(data.id));const edit=page.locator('.tiptap[contenteditable=true]');await expect(edit).toBeVisible();return {edit,...data};
 }
 test('long note-bearing paragraph splits while retaining references on their measured pages',async({page})=>{
  const {edit,notes}=await openFixture(page,'fragment');
