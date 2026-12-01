@@ -6,13 +6,14 @@ import {recoverPersistedRecord} from './native-document.js';
 import {verifyDraftRow} from './drafts.js';
 import {validateRetainedIndex,recoverRetainedSnapshot} from './revision-history.js';
 import {validateManuscript} from './manuscript-model.js';
+import {validateLibrarySource} from './source-library.js';
 import {validateSyncDocument,documentId} from '../sync-contract.js';
 export const ARCHIVE_MAX=96000000;
 const limits={max:ARCHIVE_MAX,expanded:ARCHIVE_MAX,maxEntries:12000};
 const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true});
 const hash=/^[a-f0-9]{64}$/;
-export const ARCHIVE_STORES=Object.freeze(['documents','v3Documents','v3Revisions','v3Assets','v3Drafts','v3MigrationJournal','v3Projects']);
-const dirs={documents:'originals',v3Documents:'documents',v3Revisions:'revisions',v3Drafts:'drafts',v3MigrationJournal:'migration',v3Projects:'projects'};
+export const ARCHIVE_STORES=Object.freeze(['documents','v3Documents','v3Revisions','v3Assets','v3Drafts','v3MigrationJournal','v3Projects','v3Sources']);
+const dirs={documents:'originals',v3Documents:'documents',v3Revisions:'revisions',v3Drafts:'drafts',v3MigrationJournal:'migration',v3Projects:'projects',v3Sources:'sources'};
 const exact=(v,ks)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join('|')===ks.slice().sort().join('|');
 function checkJournal(j){
  documentId(j.id);
@@ -22,7 +23,8 @@ function checkJournal(j){
  throw Error('Unknown migration journal format.');
 }
 export async function validateWorkspaceSnapshot(snapshot){
- if(exact(snapshot,ARCHIVE_STORES.filter(n=>n!=='v3Projects')))snapshot={...snapshot,v3Projects:[]};
+ if(exact(snapshot,ARCHIVE_STORES.filter(n=>!['v3Projects','v3Sources'].includes(n))))snapshot={...snapshot,v3Projects:[],v3Sources:[]};
+ else if(exact(snapshot,ARCHIVE_STORES.filter(n=>n!=='v3Sources')))snapshot={...snapshot,v3Sources:[]};
  if(!exact(snapshot,ARCHIVE_STORES))throw Error('Unsupported workspace storage profile.');
  const maps={};
  for(const name of ARCHIVE_STORES){
@@ -44,6 +46,7 @@ export async function validateWorkspaceSnapshot(snapshot){
  }
  for(const id of maps.v3Revisions.keys())if(!maps.v3Documents.has(id))throw Error('Unattached revision bundle.');
  for(const d of maps.v3Drafts.values())await verifyDraftRow(d);
+ for(const row of maps.v3Sources.values())validateLibrarySource(row);
  for(const project of maps.v3Projects.values()){
   validateManuscript(project);for(const id of project.chapterIds)if(!maps.documents.has(id)&&!maps.v3Documents.has(id))throw Error('Manuscript archive chapter is missing.');
  }
@@ -70,17 +73,17 @@ export async function createWorkspaceArchive(snapshot){
    }else await json(dirs[name]+'/'+row.id+'.json',row);
   }
  }
- files['manifest.json']=enc.encode(canonicalJSON({kind:'thiepn-office-native-workspace',version:2,profile:'compatible-3-projects',entries}));
+ files['manifest.json']=enc.encode(canonicalJSON({kind:'thiepn-office-native-workspace',version:3,profile:'compatible-3-research',entries}));
  return zipStore(files,{expanded:ARCHIVE_MAX});
 }
 export async function parseWorkspaceArchive(bytes){
  const zip=await readWordPackage(bytes,limits);
  const manifest=JSON.parse(await zip.get('manifest.json'));
- if(!exact(manifest,['kind','version','profile','entries'])||manifest.kind!=='thiepn-office-native-workspace'||!((manifest.version===1&&manifest.profile==='compatible-3')||(manifest.version===2&&manifest.profile==='compatible-3-projects'))||!Array.isArray(manifest.entries)||manifest.entries.length!==zip.names.length-1)throw Error('Unsupported native workspace archive.');
+ if(!exact(manifest,['kind','version','profile','entries'])||manifest.kind!=='thiepn-office-native-workspace'||!((manifest.version===1&&manifest.profile==='compatible-3')||(manifest.version===2&&manifest.profile==='compatible-3-projects')||(manifest.version===3&&manifest.profile==='compatible-3-research'))||!Array.isArray(manifest.entries)||manifest.entries.length!==zip.names.length-1)throw Error('Unsupported native workspace archive.');
  const data=new Map();
  for(const entry of manifest.entries){
-  if(!exact(entry,['path','bytes','sha256'])||typeof entry.path!=='string'||!Number.isSafeInteger(entry.bytes)||entry.bytes<0||!hash.test(entry.sha256)||! /^(originals|documents|revisions|drafts|migration|assets|projects)\/[A-Za-z0-9-]{1,80}\.(json|bin)$/.test(entry.path)||data.has(entry.path))throw Error('Invalid archive manifest entry.');
-  if(manifest.version===1&&entry.path.startsWith('projects/'))throw Error('Unexpected project in legacy archive.');
+  if(!exact(entry,['path','bytes','sha256'])||typeof entry.path!=='string'||!Number.isSafeInteger(entry.bytes)||entry.bytes<0||!hash.test(entry.sha256)||! /^(originals|documents|revisions|drafts|migration|assets|projects|sources)\/[A-Za-z0-9-]{1,80}\.(json|bin)$/.test(entry.path)||data.has(entry.path))throw Error('Invalid archive manifest entry.');
+  if((manifest.version===1&&entry.path.startsWith('projects/'))||(manifest.version<3&&entry.path.startsWith('sources/')))throw Error('Unexpected project in legacy archive.');
   const body=await zip.get(entry.path,true,true);
   if(body.length!==entry.bytes||await sha256(body)!==entry.sha256)throw Error('Archive file integrity mismatch: '+entry.path);
   data.set(entry.path,body);

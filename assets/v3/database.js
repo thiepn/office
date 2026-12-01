@@ -8,6 +8,7 @@ import {makeDraftRow,verifyDraftRow} from './drafts.js';
 import {ARCHIVE_STORES,validateWorkspaceSnapshot} from './workspace-archive.js';
 import {extendRetainedHistory,validateRetainedIndex,recoverRetainedSnapshot} from './revision-history.js';
 import {createManuscript,reviseManuscript,validateManuscript} from './manuscript-model.js';
+import {SOURCE_LIBRARY_LIMIT,validateLibrarySource,sourceSignature,normalizedDOI} from './source-library.js';
 export const V3_DB_VERSION=2;
 export const V3_STORES=Object.freeze({
  v3Documents:'id',v3Assets:'id',v3Revisions:'id',v3Projects:'id',v3Sources:'id',
@@ -194,8 +195,26 @@ export class V3MigrationStore{
   const records=[];for(const row of snap.rows)records.push(row.bundle?await recoverPersistedRecord(row.bundle):validateSyncDocument(row.record,true));
   return {project:snap.project,records};
  }
+ async listLibrarySources(){
+  const rows=await read(this.db,['v3Sources'],tx=>request(tx.objectStore('v3Sources').getAll()));
+  return rows.map(validateLibrarySource).sort((a,b)=>a.source.fields.title.localeCompare(b.source.fields.title));
+ }
+ async saveLibrarySource(source,origin=null){
+  const row=validateLibrarySource({id:crypto.randomUUID(),source:JSON.parse(JSON.stringify(source)),addedAt:new Date().toISOString(),origin}),signature=sourceSignature(row.source);
+  return write(this.db,['v3Sources'],async tx=>{
+   const s=tx.objectStore('v3Sources'),rows=(await request(s.getAll())).map(validateLibrarySource);
+   const same=rows.find(r=>sourceSignature(r.source)===signature);
+   if(same)return {row:same,created:false,doiConflict:false};
+   if(rows.length>=SOURCE_LIBRARY_LIMIT)throw Error('Workspace source library limit reached.');
+   const doi=normalizedDOI(row.source);await request(s.add(row));
+   return {row,created:true,doiConflict:Boolean(doi&&rows.some(r=>normalizedDOI(r.source)===doi))};
+  });
+ }
+ async removeLibrarySource(id){
+  documentId(id);return write(this.db,['v3Sources'],async tx=>{const s=tx.objectStore('v3Sources');if(await request(s.getKey(id))===undefined)throw Error('Workspace source not found.');await request(s.delete(id));return true;});
+ }
  async snapshotWorkspace(){
-  const names=[...ARCHIVE_STORES,'v3Sources','v3Settings','v3SearchIndex'];
+  const names=[...ARCHIVE_STORES,'v3Settings','v3SearchIndex'];
   const snapshot=await read(this.db,names,async tx=>{
    const rows=await Promise.all(names.map(n=>request(tx.objectStore(n).getAll())));
    const result=Object.fromEntries(names.map((n,i)=>[n,rows[i]]));

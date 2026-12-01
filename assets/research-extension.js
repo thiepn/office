@@ -3,6 +3,8 @@ import {Plugin,PluginKey,NodeSelection,TextSelection} from '@tiptap/pm/state';
 import {Decoration,DecorationSet} from '@tiptap/pm/view';
 import {researchIndex,validateSource,validateResearchAttrs,SOURCE_TYPES,SOURCE_FIELDS,citationText,sourceText,parseBibTeX,exportBibTeX} from './research-format.js';
 
+import {copyLibrarySource} from './v3/source-library.js';
+
 const key=new PluginKey('officeResearchIndex');
 function indexDoc(doc){
  const idx=researchIndex(doc.toJSON()),decos=[];let catalogPos=null;
@@ -57,7 +59,7 @@ function commitCatalogue(editor,sources,validateContent){
  else tr.setNodeMarkup(idx.catalogPos,undefined,{sources});
  tr.doc.check();validateContent(tr.doc.toJSON());editor.view.dispatch(tr);
 }
-export function createResearchDialog(doc,container,validateContent,onError,onBibExport){
+export function createResearchDialog(doc,container,validateContent,onError,onBibExport,workspaceSources=null){
  const el=(tag,text)=>{const x=doc.createElement(tag);if(text!==undefined)x.textContent=text;return x;};
  const dialog=el('dialog');dialog.className='office-equation-dialog office-research-dialog';dialog.setAttribute('aria-labelledby','research-heading');container.append(dialog);
  const title=el('h2','Research sources');title.id='research-heading';const list=el('select');list.setAttribute('aria-label','Research source');list.size=5;
@@ -89,6 +91,47 @@ export function createResearchDialog(doc,container,validateContent,onError,onBib
  file.addEventListener('change',async()=>{const selected=file.files?.[0];file.value='';if(!selected)return;try{check();if(selected.size>180000)throw Error('BibTeX file exceeds limit.');const old=pending;const text=await selected.text();if(pending!==old)return;check();bib.value=text;imports.open=true;message.textContent='File loaded. Review and import entries.';}catch(e){message.textContent=e.message;}});
  editorForm.addEventListener('submit',e=>{e.preventDefault();try{const editor=check(),data={};for(const f of SOURCE_FIELDS){const v=fields[f].value;if(v.trim())data[f]=v;}const s=validateSource({id:editingId,key:citeKey.value,type:type.value,fields:data});const sources=researchSources(editor),exists=sources.some(x=>x.id===s.id);changed(exists?sources.map(x=>x.id===s.id?s:x):[...sources,s],s.id);}catch(e){message.textContent=e.message;onError(e.message);}});
  list.addEventListener('change',()=>{remove.disabled=edit.disabled=!list.value;editorForm.hidden=true;});
+ const shared=el('details');shared.append(el('summary','Workspace source library'));
+ shared.hidden=!workspaceSources;
+ const sharedSearch=el('input');sharedSearch.type='search';sharedSearch.maxLength=120;sharedSearch.setAttribute('aria-label','Search workspace sources');
+ const sharedList=el('select');sharedList.size=5;sharedList.setAttribute('aria-label','Workspace source');
+ const sharedMessage=el('p');sharedMessage.setAttribute('aria-live','polite');let sharedRows=[],sharedSequence=0;
+ function renderShared(preferred=sharedList.value){
+  const q=sharedSearch.value.toLowerCase().trim();sharedList.replaceChildren();
+  for(const row of sharedRows){
+   const s=row.source,hay=[s.key,s.fields.title,s.fields.author,s.fields.year,s.fields.doi].filter(Boolean).join(' ').toLowerCase();
+   if(q&&!hay.includes(q))continue;
+   const o=el('option',s.fields.title+' — '+(s.fields.author??s.key));o.value=row.id;sharedList.append(o);
+  }
+  if(preferred&&Array.from(sharedList.options).some(o=>o.value===preferred))sharedList.value=preferred;
+ }
+ async function refreshShared(preferred){
+  const seq=++sharedSequence,session=pending,rows=await workspaceSources.list();
+  if(seq!==sharedSequence||pending!==session)return;
+  sharedRows=rows;renderShared(preferred);sharedMessage.textContent=rows.length+' saved workspace source(s).';
+ }
+ function sharedAction(name,fn){const b=el('button',name);b.type='button';b.addEventListener('click',async()=>{b.disabled=true;try{check();await fn();}catch(e){sharedMessage.textContent=e.message;}finally{b.disabled=false;}});return b;}
+ if(workspaceSources){
+  shared.append(el('p','Save selected document sources for reuse. Copies remain independent so existing citations never change automatically.'),sharedSearch,sharedList,
+   sharedAction('Save selected source to workspace',async()=>{
+    const session=pending,source=researchSources(check()).find(s=>s.id===list.value);if(!source)throw Error('Choose a document source first.');
+    const saved=await workspaceSources.save(source);if(pending!==session)return;await refreshShared(saved.row.id);
+    sharedMessage.textContent=saved.created?(saved.doiConflict?'Saved separate source snapshot; another source has this DOI.':'Source saved to workspace.'): 'Identical source already saved.';
+   }),
+   sharedAction('Copy workspace source into document',async()=>{
+    const editor=check(),row=sharedRows.find(r=>r.id===sharedList.value);if(!row)throw Error('Choose a workspace source.');
+    const result=copyLibrarySource(row,researchSources(editor));
+    if(result.created)changed(result.sources,result.source.id);else list.value=result.source.id;
+    sharedMessage.textContent=result.created?'Source copied into document.'+(result.keyChanged?' BibTeX key made unique.':'')+(result.doiConflict?' Another document source has this DOI; both retained.':''):'Identical source already in document.';
+   }),
+   sharedAction('Remove workspace source',async()=>{
+    const session=pending,row=sharedRows.find(r=>r.id===sharedList.value);if(!row)return;
+    if(!window.confirm('Remove this workspace source snapshot? Document sources and citations will remain unchanged.'))return;
+    await workspaceSources.remove(row.id);if(pending!==session)return;await refreshShared();sharedMessage.textContent='Workspace source removed. Documents are unchanged.';
+   }),sharedMessage);
+  sharedSearch.addEventListener('input',()=>renderShared());
+  shared.addEventListener('toggle',()=>{if(shared.open&&pending)refreshShared().catch(e=>{sharedMessage.textContent=e.message;});});
+ }
  const citeActions=el('div'),insert=action(citeActions,'Apply citation',()=>{
   const editor=check();if(!list.value)throw Error('Choose a source.');const attrs={sourceId:list.value},tr=editor.state.tr,{selection,editing}=pending;
   if(editing)tr.setNodeMarkup(editing.pos,undefined,attrs);
@@ -100,7 +143,7 @@ export function createResearchDialog(doc,container,validateContent,onError,onBib
   tr.doc.check();validateContent(tr.doc.toJSON());editor.view.dispatch(tr.scrollIntoView());pending=null;dialog.close();editor.view.focus();
  });
  const close=action(dialog,'Close research dialog',()=>dialog.close());
- dialog.prepend(title,list,actions,editorForm,imports,citeActions,message);
- dialog.addEventListener('close',()=>{if(!dialog.open){pending=null;editingId=null;editorForm.hidden=true;}});
- return {open(editor,mode,editing=null){if(dialog.open)return;pending={editor,mode,editing,selection:editor.state.selection,original:editor.state.doc};title.textContent=mode==='manage'?'Research sources':editing?'Edit citation':'Insert citation';actions.hidden=imports.hidden=mode!=='manage';citeActions.hidden=mode==='manage';editorForm.hidden=true;message.textContent='';refresh(editing?.node.attrs.sourceId);if(editing&&!researchSources(editor).some(s=>s.id===editing.node.attrs.sourceId))message.textContent='Missing source. Choose a replacement.';dialog.showModal();list.focus();}};
+ dialog.prepend(title,list,actions,editorForm,imports,shared,citeActions,message);
+ dialog.addEventListener('close',()=>{if(!dialog.open){pending=null;editingId=null;editorForm.hidden=true;sharedSequence++;shared.open=false;}});
+ return {open(editor,mode,editing=null){if(dialog.open)return;pending={editor,mode,editing,selection:editor.state.selection,original:editor.state.doc};title.textContent=mode==='manage'?'Research sources':editing?'Edit citation':'Insert citation';actions.hidden=imports.hidden=mode!=='manage';shared.hidden=!workspaceSources||mode!=='manage';shared.open=false;sharedSearch.value='';sharedRows=[];sharedList.replaceChildren();sharedMessage.textContent='';citeActions.hidden=mode==='manage';editorForm.hidden=true;message.textContent='';refresh(editing?.node.attrs.sourceId);if(editing&&!researchSources(editor).some(s=>s.id===editing.node.attrs.sourceId))message.textContent='Missing source. Choose a replacement.';dialog.showModal();list.focus();}};
 }

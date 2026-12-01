@@ -30,7 +30,7 @@ export function validateStructuredImport(rich,guest=false){
  if(!preserved(rich.content,node.toJSON()))throw new Error('Structured file does not round-trip through the editor schema.');
  return rich;
 }
-export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,initialRich,onPrintTitle,onEquationExport,onBibExport,onDocxExport,onTextExport,onOriginalExport,onHTMLExport,onMarkdownExport,modern=false}){
+export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,initialRich,onPrintTitle,onEquationExport,onBibExport,onDocxExport,onTextExport,onOriginalExport,onHTMLExport,onMarkdownExport,workspaceSources=null,modern=false}){
  const doc=paper.ownerDocument;
  const el=(tag,text)=>{const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
  const button=(text,fn)=>{const b=el('button',text);b.type='button';b.addEventListener('click',fn);return b;};
@@ -54,7 +54,7 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
  function preparePrintSurface(){if(!modern||!active||!editor||blocked||composing)return;clearPrintSurface();printSurface=createPrintSurface(editor.view.dom);let section=0;const hasSections=editor.getJSON().content.some(n=>n.type==='officeSectionBreak');if(hasSections)for(const block of printSurface.children){if(block.hasAttribute('data-office-section-break'))section++;else block.dataset.officeSection='s'+section;}frame.insertBefore(printSurface,noteList);frame.classList.add('office-has-print-surface');}
  if(modern){window.addEventListener('beforeprint',preparePrintSurface);window.addEventListener('afterprint',clearPrintSurface);}
  const pageStatus=el('p');pageStatus.className='office-page-status';pageStatus.setAttribute('aria-live','off');
- const researchDialog=createResearchDialog(doc,panel,content=>checkRich(snapshot(content)),message=>{note.textContent=message;},onBibExport);
+ const researchDialog=createResearchDialog(doc,panel,content=>checkRich(snapshot(content)),message=>{note.textContent=message;},onBibExport,modern?workspaceSources:null);
  const academicDialog=createAcademicDialog(doc,panel,content=>checkRich(snapshot(content)),message=>{note.textContent=message;});
  const equationDialog=createEquationDialog(doc,panel,message=>{note.textContent=message;},content=>checkRich(snapshot(content)),{publishing:modern});
  const equationExport=button('Export equation sources',()=>{if(rich&&onEquationExport)onEquationExport(equationSourceExport(rich.content));});tools.append(equationExport);
