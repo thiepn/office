@@ -20,7 +20,26 @@ const sources={
 let server;
 try{
  for(const [name,path] of Object.entries(sources))await copyFile(path,join(root,name));
- await build({entryPoints:['tests/fixtures/v3-pdf-probe.mjs'],bundle:true,format:'esm',platform:'browser',target:'es2022',outfile:join(root,'probe.js'),nodePaths:[join(prefix,'node_modules')]});
+ // wasm-bindgen's pinned glue calls Function("return this") for global discovery.
+ // Replace only that specific import with an equivalent constant function;
+ // reject all other source strings, retain the original CSP, and fail if the
+ // expected upstream pattern changes. This is a feasibility-only transformation.
+ let patched=0;
+ const noDynamicEvaluation={name:'bounded-wasm-bindgen-global',setup(build){
+  build.onLoad({filter:/typst_ts_web_compiler(?:_bg)?\.js$/},async args=>{
+   if(!args.path.includes('/@myriaddreamin/typst-ts-web-compiler/'))return;
+   let source=await readFile(args.path,'utf8');
+   const pattern=/new Function\((getStringFromWasm0\([^()]*\))\)/g;
+   source=source.replace(pattern,(_,expression)=>{
+    patched++;
+    return '((code)=>{if(code.trim()!=="return this"&&code.trim()!=="return this;")throw Error("Unexpected dynamic compiler glue: "+code.slice(0,120));return function(){return globalThis;};})('+expression+')';
+   });
+   return {contents:source,loader:'js'};
+  });
+ }};
+ await build({entryPoints:['tests/fixtures/v3-pdf-probe.mjs'],bundle:true,format:'esm',platform:'browser',target:'es2022',outfile:join(root,'probe.js'),nodePaths:[join(prefix,'node_modules')],plugins:[noDynamicEvaluation]});
+ if(patched!==1)throw Error('Expected exactly one pinned compiler global-discovery shim, found '+patched);
+ console.log('Applied one bounded compiler global-discovery shim; no unsafe-eval permission.');
  await writeFile(join(root,'index.html'),'<!doctype html><meta charset="utf-8"><title>Office PDF feasibility</title><script type="module" src="/probe.js"></script><p>Compiler fixture</p>');
  const types={'/':'text/html','/probe.js':'text/javascript','/compiler.wasm':'application/wasm','/latin.ttf':'font/ttf','/math.otf':'font/otf','/cjk.ttc':'font/collection'};
  const csp="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; font-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
