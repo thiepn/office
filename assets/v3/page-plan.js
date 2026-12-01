@@ -81,7 +81,7 @@ export function planMeasuredPages({sections,blocks,maxPages=1000,initialUsed=0})
 export function planEditorParagraph(lines,used,capacity,tolerance,maxPages,{widowLines=2,orphanLines=2,keepTogether=false}={}){
  const mpt=v=>Math.max(0,Math.round(v*750));
  if(!Number.isFinite(used)||used<0||!Number.isFinite(capacity)||capacity<=0||!Number.isFinite(tolerance)||tolerance<0||!Array.isArray(lines)||!lines.length||lines.some(l=>!Number.isFinite(l.h)||l.h<=0))throw Error('Invalid measured editor paragraph.');
- return planMeasuredPages({sections:[{id:'current',geometry:{width:1,height:mpt(capacity+tolerance),top:0,bottom:0,left:0,right:0}}],blocks:[{id:'paragraph',sectionId:'current',units:lines.map(l=>({height:mpt(l.h)})),widowLines,orphanLines,atomic:keepTogether&&lines.reduce((n,l)=>n+l.h,0)<=capacity+tolerance}],maxPages,initialUsed:mpt(used)});
+ return planMeasuredPages({sections:[{id:'current',geometry:{width:1,height:mpt(capacity+tolerance),top:0,bottom:0,left:0,right:0}}],blocks:[{id:'paragraph',sectionId:'current',units:lines.map(l=>({height:mpt(l.h),notes:(l.notes??[]).map(n=>({id:n.id,height:mpt(n.height)}))})),widowLines,orphanLines,atomic:keepTogether&&lines.reduce((n,l)=>n+l.h+(l.notes??[]).reduce((s,n)=>s+n.height,0),0)<=capacity+tolerance}],maxPages,initialUsed:mpt(used)});
 }
 
 export function planEditorTable(groups,headerHeight,firstBodyIndex,used,capacity,tolerance,maxPages){

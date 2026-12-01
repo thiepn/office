@@ -97,8 +97,8 @@ function boxHeight(el){const r=documentRect(el.getBoundingClientRect(),viewScale
 // Discover visual line starts in ordinary text paragraphs without splitting stored
 // ProseMirror nodes. Binary search each text run's measured line transition.
 function paragraphLines(view,node,pos,el){
- if(node.type.name!=='paragraph'||!node.childCount||node.content.size>50000||Array.from({length:node.childCount},(_,i)=>node.child(i)).some(n=>!n.isText||n.marks.some(m=>!['bold','italic','strike','underline','link','highlight'].includes(m.type.name))))return null;
- const doc=el.ownerDocument,walker=doc.createTreeWalker(el,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.parentElement?.closest('[data-office-layout]')?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT});
+ if(node.type.name!=='paragraph'||!node.childCount||node.content.size>50000||Array.from({length:node.childCount},(_,i)=>node.child(i)).some(n=>n.type.name!=='officeFootnote'&&(!n.isText||n.marks.some(m=>!['bold','italic','strike','underline','link','highlight'].includes(m.type.name)))))return null;
+ const doc=el.ownerDocument,walker=doc.createTreeWalker(el,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.parentElement?.closest('[data-office-layout],[data-office-footnote]')?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT});
  const range=doc.createRange(),lines=[];let tn,budget=3500;
  const scale=viewScale(el),top=el.getBoundingClientRect().top/scale,cs=getComputedStyle(el),lineHeight=number(cs.lineHeight)||number(cs.fontSize)*1.5;
  function rectAt(t,i){range.setStart(t,i);range.setEnd(t,Math.min(t.length,i+1));return documentRect(range.getBoundingClientRect(),scale);}
@@ -117,12 +117,16 @@ function paragraphLines(view,node,pos,el){
    at=lo;
   }
  }
- if(lines.length<2||lines.some((x,i)=>i&&x.at<=lines[i-1].at))return null;
+ if(lines.length<2)return null;
+ // A superscript reference belongs to its measured visual line, not merely
+ // the preceding text run. If it begins a line, include it in the split boundary.
+ let ambiguous=false;node.forEach((child,off)=>{if(child.type.name!=='officeFootnote')return;const at=pos+1+off,dom=view.nodeDOM(at);if(!dom?.getBoundingClientRect){ambiguous=true;return;}const y=dom.getBoundingClientRect().top/scale;const closest=lines.reduce((best,l)=>Math.abs(l.y-y)<Math.abs(best.y-y)?l:best,lines[0]);if(Math.abs(closest.y-y)>lineHeight*.7){ambiguous=true;return;}closest.at=Math.min(closest.at,at);(closest.notes??=[]).push(child.attrs.id);});
+ if(ambiguous||lines.some((x,i)=>i&&x.at<=lines[i-1].at))return null;
  // Measure actual visual row heights; include padding above and below exactly once.
  const total=boxHeight(el),marginTop=number(cs.marginTop);
  const cuts=[0,...lines.slice(1).map(x=>x.y-top+marginTop-Math.max(0,lines[0].y-top-number(cs.paddingTop))),total];
  if(cuts.some((x,i)=>i&&x<=cuts[i-1]+EPS))return null;
- return lines.map((x,i)=>({at:x.at,h:cuts[i+1]-cuts[i]}));
+ return lines.map((x,i)=>({at:x.at,h:cuts[i+1]-cuts[i],notes:x.notes??[]}));
 }
 // Measure row groups; vertical merges may never be cut in half. Repeated header
 // clones are display-only and are deliberately excluded from selection and storage.
@@ -230,7 +234,7 @@ export function pageLayoutExtension(settings,onReport){
      // Number notes in canonical order, including nested paragraphs. Widgets are
      // read-only projections; editing and accessible navigation remain in Notes.
      const noteNumbers=new Map();view.state.doc.descendants(n=>{if(n.type.name==='officeFootnote')noteNumbers.set(n.attrs.id,noteNumbers.size+1);});
-     function noteRow(n,inline=false){const el=doc.createElement(inline?'span':'div');el.dataset.officePageFootnote=n.id;el.style.cssText='display:block;box-sizing:border-box;font:9pt/1.3 Arial,sans-serif;color:#202124;white-space:pre-wrap;overflow-wrap:anywhere;padding:4px 0;border-top:1px solid #d9dce1;margin:0';el.textContent=n.number+'. '+n.text;return el;}
+     function noteRow(n,inline=false){const el=doc.createElement(inline?'span':'div');el.dataset.officePageFootnote=n.id;el.style.cssText='display:block;box-sizing:border-box;font:9pt/1.3 Arial,sans-serif;color:#202124;white-space:pre-wrap;overflow-wrap:anywhere;padding:4px 0;border-top:1px solid #d9dce1;margin:0';el.textContent=n.number+(n.continued?' (continued). ':'. ')+n.text;return el;}
      function measureNotes(notes){if(!notes.length)return 0;const probe=doc.createElement('div');probe.style.cssText='position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none;box-sizing:border-box;width:'+(pageWidth(p)-2*p.margin)+'mm';for(const n of notes)probe.append(noteRow(n));doc.body.append(probe);try{return probe.getBoundingClientRect().height;}finally{probe.remove();}}
      function finishPage(){return Math.max(0,capacity-used)+noteHeight;}
      function resetNotes(){pageNotes=[];noteHeight=0;}
@@ -238,14 +242,15 @@ export function pageLayoutExtension(settings,onReport){
      function widget(pos,type,height,num,kind='block',table=null,nextScope=null){
       const before={layout:p,page:sectionPage},after=nextScope??before,marginBefore=before.layout.margin*mm,marginAfter=after.layout.margin*mm;
       const closingNotes=type==='first'?[]:pageNotes.slice();
-      const h=Math.max(0,Math.round(height*10)/10),id=[pos,type,kind,h,num,JSON.stringify(before),JSON.stringify(after),table?.headers.length??0,table?.headerHeight??0,closingNotes.map(n=>n.id).join(',')].join('|');
+      const h=Math.max(0,Math.round(height*10)/10),id=[pos,type,kind,h,num,JSON.stringify(before),JSON.stringify(after),table?.headers.length??0,table?.headerHeight??0,closingNotes.map(n=>[n.id,n.continued??false,n.text]).join(',')].join('|');
       list.push({pos,id,type,make:()=>{
        const inline=kind==='line',el=doc.createElement(inline?'span':'div');el.dataset.officeLayout=type;el.dataset.officeContinuation=kind;el.contentEditable='false';el.setAttribute('aria-hidden','true');el.className='office-layout-widget office-layout-'+type+' office-continuation-'+kind;el.style.height=h+'px';if(mixed){el.style.setProperty('--office-section-width',pageWidth(before.layout)+'mm');el.style.setProperty('--office-section-content',(pageWidth(before.layout)-2*before.layout.margin)+'mm');el.style.setProperty('--office-gap-margin',before.layout.margin+'mm');el.style.setProperty('--office-next-margin',after.layout.margin+'mm');}
-       if(type==='first')el.append(label(after.page.header,'office-page-header',inline));
+       function sizedLabel(text,cls,scope){const item=label(text,cls,inline);if(mixed){item.style.left='50%';item.style.right='auto';item.style.transform='translateX(-50%)';item.style.width=(pageWidth(scope.layout)-2*scope.layout.margin)+'mm';}return item;}
+       if(type==='first')el.append(sizedLabel(after.page.header,'office-page-header',after));
        if(type==='gap'||type==='last'){
         if(closingNotes.length){const notes=doc.createElement(inline?'span':'div');notes.className='office-page-footnotes';notes.style.cssText='position:absolute;display:block;box-sizing:border-box;left:50%;transform:translateX(-50%);width:'+(pageWidth(before.layout)-2*before.layout.margin)+'mm;bottom:'+(type==='gap'?marginBefore+marginAfter+GAP:marginBefore)+'px';for(const n of closingNotes)notes.append(noteRow(n,inline));el.append(notes);}
-        const foot=label(before.page.footer,'office-page-footer',inline);if(before.page.pageNumbers)foot.append(label(String(num),'office-page-number',inline));el.append(foot);
-        if(type==='gap')el.append(label('','office-page-gap',inline),label(after.page.header,'office-page-header',inline));
+        const foot=sizedLabel(before.page.footer,'office-page-footer',before);if(type==='gap')foot.style.bottom=(marginAfter+36)+'px';if(before.page.pageNumbers)foot.append(label(String(num),'office-page-number',inline));el.append(foot);
+        if(type==='gap'){const separator=label('','office-page-gap',inline);if(mixed){separator.style.left='50%';separator.style.right='auto';separator.style.transform='translateX(-50%)';separator.style.width=Math.max(pageWidth(before.layout),pageWidth(after.layout))+'mm';separator.style.bottom=marginAfter+'px';}el.append(separator,sizedLabel(after.page.header,'office-page-header',after));}
        }
        if(kind!=='row')return el;
        const row=doc.createElement('tr');row.dataset.officeLayout='row';row.className='office-layout-row';row.contentEditable='false';row.setAttribute('aria-hidden','true');
@@ -253,6 +258,39 @@ export function pageLayoutExtension(settings,onReport){
       }});
      }
      function nextPage(at,kind='block',table=null){if(current>=PAGE_LIMIT)return false;widget(at,'gap',finishPage()+2*margin+GAP,current,kind,table);current++;resetNotes();used=kind==='row'?table.headerHeight:0;if(kind==='line')splitLines++;if(kind==='row')splitRows++;return true;}
+     // A continuation is a display-only slice of a single canonical note.
+     // Measure complete candidate rows, including their continuation label.
+     function appendNote(n,h){pageNotes.push(n);noteHeight+=h;used+=h;}
+     function placeNotes(notes,before,after,afterKind){
+      for(const original of notes){
+       let rest=original.text,continued=false;
+       while(rest.length){
+        const note={...original,text:rest,continued},full=measureNotes([note]);
+        if(used+full<=capacity+EPS){appendNote(note,full);break;}
+        const chars=Array.from(rest);let lo=0,hi=chars.length;
+        while(lo<hi){const mid=Math.ceil((lo+hi)/2),candidate={...note,text:chars.slice(0,mid).join('')};
+         if(used+measureNotes([candidate])<=capacity+EPS)lo=mid;else hi=mid-1;
+        }
+        if(lo>0){const part={...note,text:chars.slice(0,lo).join('')};appendNote(part,measureNotes([part]));rest=chars.slice(lo).join('');continued=true;}
+        if(!rest.length)break;
+        if(!nextPage(after,afterKind)){const remaining={...note,text:rest,continued};appendNote(remaining,measureNotes([remaining]));oversize++;break;}
+        // On an empty sheet even a single code point must fit; otherwise
+        // retain all text and report overflow rather than loop indefinitely.
+        if(used===0&&measureNotes([{...note,text:Array.from(rest)[0],continued}])>capacity+EPS){const remaining={...note,text:rest,continued};appendNote(remaining,measureNotes([remaining]));oversize++;break;}
+       }
+      }
+     }
+     function placeAtomicWithNotes(h,notes,before,after,kind='block',afterKind='block'){
+      const reserve=measureNotes(notes),total=h+reserve;
+      if(used>0&&used+total>capacity+EPS){
+       // If the complete block cannot fit even on an empty page, reserve at
+       // least the first visible part of its first note beside the reference.
+       const first=notes[0],minimum=first?measureNotes([{...first,text:Array.from(first.text)[0]}]):0;
+       if(total<=capacity+EPS||used+h+minimum>capacity+EPS)nextPage(before,kind);
+      }
+      if(used+h>capacity+EPS)oversize++;
+      used+=h;placeNotes(notes,before,after,afterKind);
+     }
      widget(0,'first',margin,1);
      const blocks=[];
      const styleRegistry=view.state.doc.attrs.officeStyles;let linked=null;try{if(styleRegistry)linked=compileStyleRegistry(styleRegistry);}catch{}
@@ -264,16 +302,33 @@ export function pageLayoutExtension(settings,onReport){
        if(type==='officeSectionBreak'){const a=validateSection(b.node.attrs);if(current<PAGE_LIMIT){widget(b.pos+b.node.nodeSize,'gap',finishPage()+margin+a.layout.margin*mm+GAP,current,'block',null,a);current++;resetNotes();p=a.layout;sectionPage=a.page;margin=p.margin*mm;capacity=pageHeight(p)*mm-2*margin;used=0;}else oversize++;continue;}
        if(type==='officePageBreak'){nextPage(b.pos+b.node.nodeSize);continue;}
        const attached=[];b.node.descendants(n=>{if(n.type.name==='officeFootnote')attached.push({...n.attrs,number:noteNumbers.get(n.attrs.id)});});
-       if(attached.length){
-        // Conservative first integrated path: keep the reference-containing
-        // block with its notes. Never silently split a note or hide overflow.
-        const reserve=measureNotes(attached),total=b.h+reserve;
-        if(used>0&&used+total>capacity+EPS)nextPage(b.pos);
-        if(used+total>capacity+EPS)oversize++;
-        used+=total;noteHeight+=reserve;pageNotes.push(...attached);continue;
-       }
        const next=blocks[i+1];let constraints={};
        if(linked&&b.node.attrs?.officeStyleId)try{constraints=linked.resolve('paragraph',b.node.attrs.officeStyleId);}catch{}
+       if(attached.length){
+        const byId=new Map(attached.map(n=>[n.id,n]));
+        const reserve=measureNotes(attached),lines=used+b.h+reserve>capacity+EPS?paragraphLines(view,b.node,b.pos,b.el):null;
+        if(lines&&lines.flatMap(l=>l.notes).length===attached.length){
+         const measured=lines.map(l=>({...l,notes:l.notes.map(id=>({id,height:measureNotes([byId.get(id)])}))}));
+         let plan=null;try{plan=planEditorParagraph(measured,used,capacity,EPS,PAGE_LIMIT-current+1,{widowLines:constraints.widowLines??2,orphanLines:constraints.orphanLines??2,keepTogether:constraints.keepTogether===true});}catch{}
+         if(plan&&!plan.diagnostics.length){
+          for(let pi=0;pi<plan.pages.length;pi++){
+           const planned=plan.pages[pi],fragment=planned.fragments[0];
+           if(pi>0){const from=fragment?.from??0;nextPage(from===0?b.pos:lines[from].at,from===0?'block':'line');}
+           if(fragment)for(const l of measured.slice(fragment.from,fragment.to)){
+            used+=l.h;for(const n of l.notes)appendNote(byId.get(n.id),n.height);
+           }
+          }
+         }else{
+          // Oversize note(s) need continuation pages; keep each measured line
+          // indivisible while preserving every note code point in order.
+          for(let j=0;j<lines.length;j++){
+           const l=lines[j],after=lines[j+1]?.at??b.pos+b.node.nodeSize;
+           placeAtomicWithNotes(l.h,l.notes.map(id=>byId.get(id)),j?l.at:b.pos,after,j?'line':'block',j+1<lines.length?'line':'block');
+          }
+         }
+        }else placeAtomicWithNotes(b.h,attached,b.pos,b.pos+b.node.nodeSize);
+        continue;
+       }
        const keepNext=constraints.keepWithNext??(type==='heading'),keep=keepNext&&next&&!['officePageBreak','officeSectionBreak'].includes(next.node.type.name)?Math.min(next.h,capacity):0;
        // When the pair fits on an empty page, keep the linked paragraph and
        // following block together before attempting line fragmentation.
@@ -342,7 +397,7 @@ export function pageLayoutExtension(settings,onReport){
      // Include the document identity: same geometry after an edit must refresh header clones.
      const nextSig=JSON.stringify(list.map(x=>x.id));const changed=lastDoc!==view.state.doc;lastDoc=view.state.doc;if(changed)epoch++;
      if(signature!==nextSig||changed){
-      signature=nextSig;view.dispatch(view.state.tr.setMeta(key,DecorationSet.create(view.state.doc,[...scopeDecorations,...list.map(x=>Decoration.widget(x.pos,x.make,{side:x.type==='last'?1:-1,key:x.id+':'+epoch,ignoreSelection:true,marks:[]}))])).setMeta('addToHistory',false));
+      signature=nextSig;view.dispatch(view.state.tr.setMeta(key,DecorationSet.create(view.state.doc,[...scopeDecorations,...list.map((x,i)=>Decoration.widget(x.pos,x.make,{side:x.type==='last'?1:-100000+i,key:x.id+':'+epoch+':'+i,ignoreSelection:true,marks:[]}))])).setMeta('addToHistory',false));
      }
      restoreSelection();onReport({pages:current,oversize,splitLines,splitRows,mobile:false,paged:true});refreshTargets();
     }

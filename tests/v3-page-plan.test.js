@@ -47,3 +47,11 @@ test('linked style keep-together and custom widow/orphan rules affect measured e
  const custom=planEditorParagraph(Array.from({length:8},()=>({h:20})),0,100,0,10,{widowLines:4,orphanLines:3});
  assert.deepEqual(custom.pages.map(p=>p.fragments.map(f=>[f.from,f.to])),[[[0,4]],[[4,8]]]);
 });
+
+test('editor paragraph adapter reserves notes on reference lines and retains order',()=>{
+ const lines=[{h:20},{h:20,notes:[{id:'one',height:35}]},{h:20},{h:20,notes:[{id:'two',height:25}]},{h:20}];
+ const plan=planEditorParagraph(lines,30,100,0,10,{widowLines:1,orphanLines:1});
+ assert.deepEqual(plan.pages.flatMap(p=>p.footnotes.map(n=>n.id)),['one','two']);
+ assert.ok(plan.pages.every(p=>p.bodyHeight+p.noteHeight<=100*750));
+ for(const page of plan.pages)for(const note of page.footnotes)assert.ok(page.fragments.some(f=>lines.slice(f.from,f.to).some(l=>(l.notes??[]).some(n=>n.id===note.id))));
+});
