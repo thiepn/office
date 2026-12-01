@@ -1,0 +1,59 @@
+name: Office V3 PDF feasibility
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/v3-pdf-feasibility.yml'
+      - 'tests/v3-pdf-feasibility.mjs'
+      - 'tests/verify-v3-pdf-feasibility.py'
+      - 'tests/fixtures/v3-pdf-probe.*'
+      - 'tests/fixtures/v3-office-typst-fixture.mjs'
+      - 'assets/v3/typst-*.js'
+      - 'assets/v3/manuscript-*.js'
+      - 'assets/v3/paragraph-presets.js'
+      - 'assets/rich-format.js'
+      - 'scripts/audit-compiler-licenses.py'
+      - 'compiler/**'
+permissions:
+  contents: read
+jobs:
+  browser-compiler-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - name: Install isolated pinned compiler probe and capture dependency lock
+        run: |
+          mkdir -p "$RUNNER_TEMP/office-v3-typst" "$RUNNER_TEMP/office-v3-pdf-evidence"
+          printf '%s\n' '{"name":"office-v3-compiler","private":true,"version":"1.0.0","type":"module","dependencies":{"@myriaddreamin/typst.ts":"0.7.0","@myriaddreamin/typst-ts-web-compiler":"0.7.0"}}' > "$RUNNER_TEMP/office-v3-typst/package.json"
+          npm install --prefix "$RUNNER_TEMP/office-v3-typst" --ignore-scripts --no-audit --no-fund
+          cp "$RUNNER_TEMP/office-v3-typst/package.json" "$RUNNER_TEMP/office-v3-pdf-evidence/compiler-package.json"
+          cp "$RUNNER_TEMP/office-v3-typst/package-lock.json" "$RUNNER_TEMP/office-v3-pdf-evidence/compiler-package-lock.json"
+          node -e 'const fs=require("fs"),path=process.argv[1];const lock=JSON.parse(fs.readFileSync(path,"utf8"));console.log("OFFICE_COMPILER_LOCK="+JSON.stringify(lock))' "$RUNNER_TEMP/office-v3-typst/package-lock.json"
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends poppler-utils fonts-dejavu-core fonts-dejavu-extra fonts-lmodern fonts-noto-cjk fontconfig
+      - name: Compile isolated browser PDFs with local fonts and restricted CSP
+        run: node tests/v3-pdf-feasibility.mjs "$RUNNER_TEMP/office-v3-typst" "$RUNNER_TEMP/office-v3-pdf-evidence"
+      - name: Inspect PDF text, physical geometry and render pages
+        run: python3 tests/verify-v3-pdf-feasibility.py "$RUNNER_TEMP/office-v3-pdf-evidence"
+      - name: Collect source-derived compiler license inventory
+        run: |
+          git clone --no-checkout https://github.com/Myriad-Dreamin/typst.ts.git "$RUNNER_TEMP/office-compiler-source"
+          git -C "$RUNNER_TEMP/office-compiler-source" checkout --detach 0501ced21131dccc68d12c5602cdb20909a52541
+          test "$(git -C "$RUNNER_TEMP/office-compiler-source" rev-parse HEAD)" = 0501ced21131dccc68d12c5602cdb20909a52541
+          cargo metadata --manifest-path "$RUNNER_TEMP/office-compiler-source/packages/compiler/Cargo.toml" --locked --format-version 1 --filter-platform wasm32-unknown-unknown --no-default-features --features web,misc > "$RUNNER_TEMP/office-compiler-metadata.json"
+          python3 scripts/audit-compiler-licenses.py "$RUNNER_TEMP/office-compiler-metadata.json" "$RUNNER_TEMP/office-compiler-source" "$RUNNER_TEMP/office-v3-pdf-evidence/compiler-license-inventory"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: office-v3-pdf-feasibility-evidence
+          path: ${{ runner.temp }}/office-v3-pdf-evidence
+          if-no-files-found: warn

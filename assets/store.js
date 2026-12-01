@@ -2,9 +2,13 @@ import {create,revise,Conflict} from './model.js';
 import {validateSyncDocument} from './sync-contract.js';
 // Deliberately separate origin and database: no Hub records are read or migrated.
 export const DB_NAME='thiepn-standalone-office-o2';
-export function openOffice(){
+export async function openOffice(){
+ const {openV3Database}=await import('./v3/database.js');return openV3Database();
+}
+// Explicit legacy fixture/recovery reader. Production editing uses openOffice above.
+export function openLegacyOffice(name=DB_NAME){
  return new Promise((resolve,reject)=>{
-  const req=indexedDB.open(DB_NAME,1);
+  const req=indexedDB.open(name,1);
   req.onupgradeneeded=()=>{req.result.createObjectStore('documents',{keyPath:'id'});};
   req.onerror=()=>reject(req.error);req.onblocked=()=>reject(new Error('Close other Office tabs and reload.'));
   req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>db.close();resolve(new OfficeStore(db));};

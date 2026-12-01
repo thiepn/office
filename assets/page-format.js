@@ -28,7 +28,7 @@ export function validateV2Mark(m){
  return ['subscript','superscript'].includes(m.type)&&(!m.attrs||Object.keys(m.attrs).length===0);
 }
 export function pageHeight(p){return p.paper==='Letter'?(p.orientation==='landscape'?215.9:279.4):(p.orientation==='landscape'?210:297);}
-export function toGuestV2(rich){return rich.version===2?rich:{...rich,version:2,page:{...PAGE_DEFAULTS}};}
+export function toGuestV2(rich){return rich.version>=2?rich:{...rich,version:2,page:{...PAGE_DEFAULTS}};}
 
 export const V2_FONTS=Object.freeze({...FONTS,times:'"Times New Roman", serif',calibri:'Calibri, Arial, sans-serif',cambria:'Cambria, Georgia, serif',verdana:'Verdana, sans-serif',trebuchet:'"Trebuchet MS", sans-serif'});
 export const V2_FONT_NAMES=Object.freeze({serif:'Georgia',sans:'Arial',mono:'Courier New',times:'Times New Roman',calibri:'Calibri',cambria:'Cambria',verdana:'Verdana',trebuchet:'Trebuchet MS'});

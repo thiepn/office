@@ -3,7 +3,7 @@ import {DOMParser as PMDOMParser} from '@tiptap/pm/model';
 import {Selection,NodeSelection,TextSelection} from '@tiptap/pm/state';
 import {PAGE_DEFAULTS,HIGHLIGHTS,validatePageSettings,validImage,V2_FONT_NAMES,validPointSize,validColor,validParagraphValue,colorCSS,validFootnote,footnoteIndex,validateSection} from './page-format.js';
 import {OfficeImage,OfficePageBreak,OfficeSectionBreak,OfficeFootnote,Highlight,Subscript,Superscript,pageLayoutExtension,clipboardHTML,rasterizeImage,createPrintSurface} from './page-editor.js';
-import {Typography,ParagraphStyle,GuestTypography,GuestParagraph} from './authoring-extensions.js';
+import {Typography,ParagraphStyle,GuestTypography,GuestParagraph,LinkedParagraphStyles,LinkedCharacterStyle,LinkedBlockStyles} from './authoring-extensions.js';
 import {FONTS,SIZES,COLORS,ALIGN,SPACING,DEFAULT_LAYOUT,validateLayout,pageWidth} from './authoring-format.js';
 import StarterKit from '@tiptap/starter-kit';
 import {TableKit} from '@tiptap/extension-table';
@@ -12,23 +12,25 @@ import {exportMarkdown} from './markdown-export.js';
 import {safeLink,validateRich,richText} from './rich-format.js';
 import {InlineEquation,DisplayEquation,selectedEquation,createEquationDialog} from './equation-extension.js';
 import {equationSourceExport,equationInventory} from './equation-format.js';
-import {AcademicIndex,AcademicBlock,AcademicReference,createAcademicDialog,currentAcademic,currentReference} from './academic-extension.js';
+import {AcademicIndex,AcademicBlock,AcademicReference,GuestAcademicReference,createAcademicDialog,currentAcademic,currentReference,setChapterReferenceTargets,revealAcademicTarget} from './academic-extension.js';
 import {academicIndex,targetText} from './academic-format.js';
 import {ResearchIndex,ResearchCatalog,ResearchCitation,createResearchDialog,researchSources,selectedCitation} from './research-extension.js';
 import {createPublicationDialog} from './publication-dialog.js';
+import {inspectGuestDocument,locateNodePath} from './v3/document-doctor.js';
+import {availableParagraphStyles,paragraphPreset,applyParagraphPreset,linkedStyles,changeStyleDefinition,normalizeLinkedContent,availableCharacterStyles,characterPreset,applyCharacterStyle,changeCharacterStyleDefinition,unlinkCharacterStyle,availableBlockStyles,blockStylePreset,currentStyledBlock,applyBlockStyle,changeBlockStyleDefinition} from './v3/paragraph-presets.js';
 
 function officeExtensions(guest=false,layoutExtension=null){return [
    StarterKit.configure({heading:{levels:guest?[1,2,3,4,5,6]:[1,2,3]},trailingNode:false,link:{openOnClick:false,autolink:false,linkOnPaste:false,HTMLAttributes:{target:'_blank',rel:'noopener noreferrer'},isAllowedUri:(url,ctx)=>safeLink(url)&&ctx.defaultValidate(url)}}),
    TableKit.configure({table:{resizable:guest}}),
-  ...(guest?[GuestTypography,ParagraphStyle,GuestParagraph]:[Typography,ParagraphStyle]),InlineEquation,DisplayEquation,AcademicBlock,AcademicReference,AcademicIndex,ResearchCatalog,ResearchCitation,ResearchIndex,...(guest?[OfficeImage,OfficePageBreak,OfficeSectionBreak,OfficeFootnote,Highlight,Subscript,Superscript,...(layoutExtension?[layoutExtension]:[])]:[])];}
+  ...(guest?[GuestTypography,ParagraphStyle,GuestParagraph,LinkedParagraphStyles,LinkedCharacterStyle,LinkedBlockStyles]:[Typography,ParagraphStyle]),InlineEquation,DisplayEquation,AcademicBlock,guest?GuestAcademicReference:AcademicReference,AcademicIndex,ResearchCatalog,ResearchCitation,ResearchIndex,...(guest?[OfficeImage,OfficePageBreak,OfficeSectionBreak,OfficeFootnote,Highlight,Subscript,Superscript,...(layoutExtension?[layoutExtension]:[])]:[])];}
 export function validateStructuredImport(rich,guest=false){
- validateRich(rich,guest);const schema=getSchema(officeExtensions(guest&&rich.version===2));const node=schema.nodeFromJSON(rich.content);node.check();
+ validateRich(rich,guest);const schema=getSchema(officeExtensions(guest&&rich.version>=2));const node=schema.nodeFromJSON(rich.content);node.check();
  // Reject a payload that would lose any supplied node or mark attributes.
  function preserved(input,output){if(input.type!==output.type||input.text!==output.text)return false;for(const [k,v] of Object.entries(input.attrs??{}))if(JSON.stringify(v)!==JSON.stringify(output.attrs?.[k]))return false;for(const field of ['content','marks']){const x=input[field]??[],y=output[field]??[];if(x.length!==y.length)return false;if(field==='marks'){if(x.some(v=>!y.some(w=>preserved(v,w))))return false;}else if(x.some((v,i)=>!preserved(v,y[i])))return false;}return true;}
  if(!preserved(rich.content,node.toJSON()))throw new Error('Structured file does not round-trip through the editor schema.');
  return rich;
 }
-export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,initialRich,onPrintTitle,onEquationExport,onBibExport,onDocxExport,onTextExport,onOriginalExport,onHTMLExport,onMarkdownExport,modern=false}){
+export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,initialRich,onPrintTitle,onEquationExport,onBibExport,onDocxExport,onTextExport,onOriginalExport,onHTMLExport,onMarkdownExport,workspaceSources=null,workspaceReferences=null,initialTarget=null,modern=false}){
  const doc=paper.ownerDocument;
  const el=(tag,text)=>{const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
  const button=(text,fn)=>{const b=el('button',text);b.type='button';b.addEventListener('click',fn);return b;};
@@ -45,20 +47,21 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
  let active=false,blocked=false,editor=null,rich=initialRich??null,composing=false,selectionControls=[],layout=initialRich?.layout??null,page={...(initialRich?.page??PAGE_DEFAULTS)};
  let workspaceRefresh=()=>{};
  const checkRich=value=>validateRich(value,modern);
- const snapshot=content=>({...rich,...(modern?{version:2,page:{...page}}:{}),content,...(layout?{layout}:{})});
+ const hasExternalReference=n=>n.type==='academicReference'&&!!n.attrs?.targetDocumentId||(n.content??[]).some(hasExternalReference);
+ const snapshot=content=>{const normalized=modern?normalizeLinkedContent(content):content;return {...rich,...(modern?{version:rich?.version===3||normalized.attrs?.officeStyles||hasExternalReference(normalized)?3:2,page:{...page}}:{}),content:normalized,...(layout?{layout}:{})};};
  const noteList=el('section');noteList.className='office-footnote-list';noteList.hidden=true;noteList.setAttribute('aria-label','Document footnotes');if(modern)frame.append(noteList);
  let printSurface=null;
  function clearPrintSurface(){printSurface?.remove();printSurface=null;frame.classList.remove('office-has-print-surface');}
  function preparePrintSurface(){if(!modern||!active||!editor||blocked||composing)return;clearPrintSurface();printSurface=createPrintSurface(editor.view.dom);let section=0;const hasSections=editor.getJSON().content.some(n=>n.type==='officeSectionBreak');if(hasSections)for(const block of printSurface.children){if(block.hasAttribute('data-office-section-break'))section++;else block.dataset.officeSection='s'+section;}frame.insertBefore(printSurface,noteList);frame.classList.add('office-has-print-surface');}
  if(modern){window.addEventListener('beforeprint',preparePrintSurface);window.addEventListener('afterprint',clearPrintSurface);}
  const pageStatus=el('p');pageStatus.className='office-page-status';pageStatus.setAttribute('aria-live','off');
- const researchDialog=createResearchDialog(doc,panel,content=>checkRich(snapshot(content)),message=>{note.textContent=message;},onBibExport);
- const academicDialog=createAcademicDialog(doc,panel,content=>checkRich(snapshot(content)),message=>{note.textContent=message;});
- const equationDialog=createEquationDialog(doc,panel,message=>{note.textContent=message;},content=>checkRich(snapshot(content)));
+ const researchDialog=createResearchDialog(doc,panel,content=>checkRich(snapshot(content)),message=>{note.textContent=message;},onBibExport,modern?workspaceSources:null);
+ const academicDialog=createAcademicDialog(doc,panel,content=>checkRich(snapshot(content)),message=>{note.textContent=message;},modern?workspaceReferences:null);
+ const equationDialog=createEquationDialog(doc,panel,message=>{note.textContent=message;},content=>checkRich(snapshot(content)),{publishing:modern});
  const equationExport=button('Export equation sources',()=>{if(rich&&onEquationExport)onEquationExport(equationSourceExport(rich.content));});tools.append(equationExport);
  const layoutStyle=el('style');layoutStyle.dataset.officePrint='';doc.head.append(layoutStyle);
  function applyLayout(){const p=layout??DEFAULT_LAYOUT;const sections=modern?(editor?.getJSON()??rich?.content)?.content?.filter(n=>n.type==='officeSectionBreak').map(n=>validateSection(n.attrs))??[]:[];frame.style.setProperty('--office-page-width',Math.max(pageWidth(p),...sections.map(x=>pageWidth(x.layout)))+'mm');frame.style.setProperty('--office-margin',p.margin+'mm');layoutStyle.textContent='@page { size: '+p.paper+' '+p.orientation+'; margin: '+p.margin+'mm;'+(modern&&page.mode==='pages'?' @top-left { content: '+JSON.stringify(page.header)+'; font-size:9pt; color:#555; } @bottom-left { content: '+JSON.stringify(page.footer)+'; font-size:9pt; color:#555; } '+(page.pageNumbers?'@bottom-right { content: counter(page); font-size:9pt; }':''):'')+' }';if(sections.length){const scopes=[{layout:p,page},...sections];layoutStyle.textContent+=scopes.map((a,i)=>'@page officeSection'+i+' { size: '+a.layout.paper+' '+a.layout.orientation+'; margin: '+a.layout.margin+'mm; @top-left { content: '+JSON.stringify(a.page.header)+'; font-size:9pt; } @bottom-left { content: '+JSON.stringify(a.page.footer)+'; font-size:9pt; } @bottom-right { content: '+(a.page.pageNumbers?'counter(page)':'none')+'; font-size:9pt; } } @media print { [data-office-section="s'+i+'"] { page: officeSection'+i+'; } }').join('\n');}if(modern)editor?.view.dispatch(editor.state.tr.setMeta('officeLayoutRefresh',true).setMeta('addToHistory',false));}
- function refreshFootnotes(){if(!modern||!editor)return;let nodes;try{nodes=footnoteIndex(editor.getJSON());}catch{return;}for(const ref of editor.view.dom.querySelectorAll('[data-office-footnote]')){const n=nodes.get(ref.dataset.officeFootnote);if(n){ref.textContent=String(n.number);ref.setAttribute('aria-label','Footnote '+n.number+': '+n.text);}}noteList.replaceChildren();noteList.hidden=nodes.size===0;if(!nodes.size)return;noteList.append(el('h2','Notes'),el('p','Word and LaTeX export use native footnotes. Browser PDF places these notes at the end of the document.'));const list=el('ol');for(const n of nodes.values()){const item=el('li'),text=el('span',n.text);const b=button('Edit',()=>editFootnote(n.id));b.setAttribute('aria-label','Edit footnote '+n.number);item.append(text,b);list.append(item);}noteList.append(list);}
+ function refreshFootnotes(){if(!modern||!editor)return;let nodes;try{nodes=footnoteIndex(editor.getJSON());}catch{return;}for(const ref of editor.view.dom.querySelectorAll('[data-office-footnote]')){const n=nodes.get(ref.dataset.officeFootnote);if(n){ref.textContent=String(n.number);ref.setAttribute('aria-label','Footnote '+n.number+': '+n.text);}}noteList.replaceChildren();noteList.hidden=nodes.size===0;if(!nodes.size)return;noteList.append(el('h2','Notes'),el('p','Page view displays measured notes beside their references. Print / Save PDF offers a print-ready local PDF with native page footnotes. The optional browser print fallback places notes at the end.'));const list=el('ol');for(const n of nodes.values()){const item=el('li'),text=el('span',n.text);const b=button('Edit',()=>editFootnote(n.id));b.setAttribute('aria-label','Edit footnote '+n.number);item.append(text,b);list.append(item);}noteList.append(list);}
  function refreshOutline(){outlineList.replaceChildren();if(!editor)return;editor.state.doc.descendants((n,pos)=>{if(n.type.name!=='heading')return;const b=button(n.textContent||'Untitled heading',()=>{editor.chain().focus().setTextSelection(pos+1).run();const dom=editor.view.nodeDOM(pos);if(dom?.nodeType===1)dom.scrollIntoView({block:'nearest'});});b.className='outline-heading';b.dataset.level=String(n.attrs.level);outlineList.append(b);});if(!outlineList.children.length)outlineList.append(el('p','Add headings to navigate your document.'));}
 
  function mode(v){active=v;body.hidden=v;label.hidden=v;body.readOnly=!!rich;panel.hidden=!v;source.setAttribute('aria-pressed',String(!v));visual.setAttribute('aria-pressed',String(v));convert.hidden=!!rich;structuredExport.hidden=!rich;typography.hidden=!rich;pageSettings.hidden=!rich;applyLayout();}
@@ -97,6 +100,8 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
    setup(content);
    if(!rich&&jsonToSource(doc,editor.getJSON())!==body.value)throw new Error('Round trip mismatch');
    mode(true);error(false,rich?'Structured document · original Markdown is preserved.':'Visual mode · basic formatting is saved as Markdown.');refresh();refreshOutline();refreshFootnotes();editor.commands.focus('start');
+   if(workspaceReferences&&initialTarget){revealAcademicTarget(editor,initialTarget);initialTarget=null;}
+   if(workspaceReferences&&hasExternalReference(content)){const current=editor;void workspaceReferences.list().then(chapters=>{if(editor===current&&!current.isDestroyed)setChapterReferenceTargets(current,chapters);}).catch(()=>{});}
   }catch(e){editor?.destroy();editor=null;mode(false);error(!!rich,rich?'Structured record cannot be opened safely. Original source is read-only; export structured JSON for recovery.':'This formatting is not supported in visual mode. Original Markdown remains unchanged.');if(!rich)body.focus();}
  }
  function leave(){
@@ -130,7 +135,7 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
  tool('Edit selected equation',e=>{const selection=selectedEquation(e);if(selection)equationDialog.open(e,selection.node.type.name,selection);return false;},{richOnly:true,can:e=>!!selectedEquation(e)});
  tool('Insert academic block',e=>{academicDialog.open(e,'block');return false;},{richOnly:true});
  tool('Edit academic block',e=>{const t=currentAcademic(e);if(t)academicDialog.open(e,'block',t);return false;},{richOnly:true,can:e=>!!currentAcademic(e)});
- tool('Insert cross-reference',e=>{academicDialog.open(e,'reference');return false;},{richOnly:true,can:e=>academicIndex(e.getJSON()).size>0});
+ tool('Insert cross-reference',e=>{academicDialog.open(e,'reference');return false;},{richOnly:true,can:e=>!!workspaceReferences||academicIndex(e.getJSON()).size>0});
  tool('Edit cross-reference',e=>{const t=currentReference(e);if(t)academicDialog.open(e,'reference',t);return false;},{richOnly:true,can:e=>!!currentReference(e)});
  tool('Research sources',e=>{researchDialog.open(e,'manage');return false;},{richOnly:true});
  tool('Insert citation',e=>{researchDialog.open(e,'cite');return false;},{richOnly:true,can:e=>researchSources(e).length>0});
@@ -160,7 +165,8 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
  paperSize.value=(layout??DEFAULT_LAYOUT).paper;orientation.value=(layout??DEFAULT_LAYOUT).orientation;margins.value=String((layout??DEFAULT_LAYOUT).margin);
  const publication=createPublicationDialog(doc,panel,()=>{if(!rich||!active||blocked||composing)throw Error('Finish editing the structured document before exporting.');return rich;},onPrintTitle);
  const publicationButton=button('Academic publication',()=>publication.open());pageSettings.append(publicationButton);
- const print=button('Print / Save PDF',()=>{if(!active||!editor||blocked||composing)return;if(modern&&footnoteIndex(editor.getJSON()).size&&!window.confirm('Browser PDF places footnotes in a Notes section at the end. Continue?'))return;const old=doc.title;doc.title=onPrintTitle?.()||old;doc.body.classList.add('office-printing');if(modern)preparePrintSurface();const clean=()=>{clearPrintSurface();doc.body.classList.remove('office-printing');doc.title=old;};window.addEventListener('afterprint',clean,{once:true});try{window.print();}catch{clean();}});pageSettings.append(print);
+ function browserPrint(){if(!active||!editor||blocked||composing)return;if(modern&&footnoteIndex(editor.getJSON()).size&&!window.confirm('Browser PDF places footnotes in a Notes section at the end. Continue?'))return;const old=doc.title;doc.title=onPrintTitle?.()||old;doc.body.classList.add('office-printing');if(modern)preparePrintSurface();const clean=()=>{clearPrintSurface();doc.body.classList.remove('office-printing');doc.title=old;};window.addEventListener('afterprint',clean,{once:true});try{window.print();}catch{clean();}}
+ const print=button('Print / Save PDF',()=>{if(!active||!editor||blocked||composing)return;if(modern&&footnoteIndex(editor.getJSON()).size){publication.open({printDocument:true,browserPrint});return;}browserPrint();});pageSettings.append(print);
  tool('Toggle header row',e=>e.chain().focus().toggleHeaderRow().run(),{richOnly:true,can:e=>e.can().toggleHeaderRow()});
  tool('Toggle header column',e=>e.chain().focus().toggleHeaderColumn().run(),{richOnly:true,can:e=>e.can().toggleHeaderColumn()});
  if(modern){
@@ -174,6 +180,62 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
   const outlineToggle=button('Toggle outline',()=>{outline.hidden=!outline.hidden;work.classList.toggle('outline-hidden',outline.hidden);outlineShortcut.setAttribute('aria-pressed',String(!outline.hidden));outlineToggle.setAttribute('aria-pressed',String(!outline.hidden));});view.append(outlineToggle);
   const outlineShortcut=button('Document outline',()=>outlineToggle.click());outlineShortcut.setAttribute('aria-label','Document outline');outlineShortcut.setAttribute('aria-pressed','true');outlineShortcut.title='Show or hide document outline';outlineToggle.setAttribute('aria-pressed','true');
   const displayMode=button('Pages / Pageless',()=>{if(!editor||blocked||composing)return;page={...page,mode:page.mode==='pages'?'pageless':'pages'};applyLayout();sync();});view.append(displayMode);
+  const presetDialog=el('dialog');presetDialog.className='office-equation-dialog';presetDialog.setAttribute('aria-label','Paragraph presets');
+  const presetSelect=el('select');presetSelect.setAttribute('aria-label','Paragraph preset');
+  const presetStatus=el('p');presetStatus.setAttribute('aria-live','polite');
+  const presetField=(name,input)=>{const label=el('label',name);input.setAttribute('aria-label',name);label.append(input);return label;};
+  const styleFont=el('select'),styleSize=el('input'),styleColor=el('input'),styleSpacing=el('select'),styleBold=el('input'),styleName=el('input'),keepNext=el('input'),keepTogether=el('input'),widows=el('input'),orphans=el('input');keepNext.type=keepTogether.type='checkbox';for(const f of [widows,orphans]){f.type='number';f.min=1;f.max=6;f.step=1;}
+  const styleAlign=el('select');for(const v of ALIGN){const o=el('option',v[0].toUpperCase()+v.slice(1));o.value=v;styleAlign.append(o);}
+  const styleGeometry=[['indentPt','officeIndent','Style left indent (pt)',0,180],['rightIndentPt','officeRightIndent','Style right indent (pt)',0,180],['firstLinePt','officeFirstLine','Style first-line indent (pt)',-72,72],['beforePt','officeBefore','Style space before (pt)',0,72],['afterPt','officeAfter','Style space after (pt)',0,72]].map(([prop,attr,label,min,max])=>{const input=el('input');input.type='number';input.min=min;input.max=max;input.step=1;return {prop,attr,label,input};});
+  styleSize.type='number';styleSize.min=6;styleSize.max=96;styleSize.step=.5;styleColor.type='color';styleBold.type='checkbox';styleName.maxLength=80;
+  for(const [v,t] of Object.entries(V2_FONT_NAMES)){const o=el('option',t);o.value=v;styleFont.append(o);}
+  for(const v of SPACING){const o=el('option',String(v));o.value=String(v);styleSpacing.append(o);}
+  function fillStyle(){const p=paragraphPreset(presetSelect.value,linkedStyles(editor.state));styleFont.value=p.typography.font;styleSize.value=String(p.typography.size);styleColor.value=p.typography.color;styleSpacing.value=String(p.attrs.officeSpacing);styleAlign.value=p.attrs.officeAlign;for(const f of styleGeometry)f.input.value=String(p.attrs[f.attr]??0);styleBold.checked=p.bold;keepNext.checked=p.constraints.keepWithNext;keepTogether.checked=p.constraints.keepTogether;widows.value=String(p.constraints.widowLines);orphans.value=String(p.constraints.orphanLines);}
+  function fillPresets(id){const styles=availableParagraphStyles(linkedStyles(editor.state));presetSelect.replaceChildren();for(const item of styles){const o=el('option',item.name);o.value=item.id;presetSelect.append(o);}presetSelect.value=styles.some(s=>s.id===id)?id:styles[0].id;fillStyle();}
+  presetSelect.addEventListener('change',fillStyle);
+  function commitStyle(tr){checkRich(snapshot(tr.doc.toJSON()));editor.view.dispatch(tr);sync();}
+  function properties(){const size=Number(styleSize.value);if(!validPointSize(size))throw Error('Choose a valid font size.');const geometry={};for(const f of styleGeometry){const v=Number(f.input.value);if(f.input.value.trim()===''||!validParagraphValue(f.attr,v))throw Error('Invalid '+f.label+'.');geometry[f.prop]=v;}return {font:styleFont.value,sizePt:size,color:styleColor.value,lineHeight:Number(styleSpacing.value),align:styleAlign.value,...geometry,bold:styleBold.checked,keepWithNext:keepNext.checked,keepTogether:keepTogether.checked,widowLines:Number(widows.value),orphanLines:Number(orphans.value)};}
+  presetDialog.append(el('h2','Paragraph presets'),el('p','Apply a linked paragraph or heading style. This explicitly upgrades the document to the guest-only V3 structured format. Definition changes update linked paragraphs while preserving distinct direct overrides.'),presetField('Paragraph preset',presetSelect),button('Apply paragraph preset',()=>{
+   if(!editor||blocked||composing)return;
+   try{commitStyle(applyParagraphPreset(editor.state,presetSelect.value));presetDialog.close();editor.view.focus();}catch(e){presetStatus.textContent=e.message;}
+  }),el('h3','Edit style definition'),presetField('Style font',styleFont),presetField('Style font size',styleSize),presetField('Style text color',styleColor),presetField('Style line spacing',styleSpacing),presetField('Style alignment',styleAlign),...styleGeometry.map(f=>presetField(f.label,f.input)),presetField('Style bold',styleBold),presetField('Keep with next',keepNext),presetField('Keep paragraph together',keepTogether),presetField('Widow lines',widows),presetField('Orphan lines',orphans),button('Update linked style',()=>{
+   if(!editor||blocked||composing)return;
+   try{commitStyle(changeStyleDefinition(editor.state,presetSelect.value,properties()));fillStyle();presetStatus.textContent='Style updated across linked paragraphs.';}catch(e){presetStatus.textContent=e.message;}
+  }),presetField('New paragraph style name',styleName),button('Create paragraph style',()=>{
+   if(!editor||blocked||composing)return;
+   try{const id='style-'+crypto.randomUUID();commitStyle(changeStyleDefinition(editor.state,id,properties(),{create:true,name:styleName.value.trim()}));styleName.value='';fillPresets(id);presetStatus.textContent='Style created. Apply it to selected paragraphs.';}catch(e){presetStatus.textContent=e.message;}
+  }),presetStatus,button('Cancel',()=>presetDialog.close()));panel.append(presetDialog);
+  const presetButton=button('Paragraph presets',()=>{if(!editor||blocked||composing||!rich)return;presetStatus.textContent='';fillPresets(editor.state.selection.$from.parent.attrs.officeStyleId??'body');presetDialog.showModal();});presetButton.addEventListener('mousedown',e=>e.preventDefault());format.append(presetButton);
+  const charDialog=el('dialog');charDialog.className='office-equation-dialog office-research-dialog';charDialog.setAttribute('aria-label','Character styles');
+  const charSelect=el('select'),charName=el('input'),charFont=el('select'),charSize=el('input'),charColor=el('input'),charStatus=el('p');charStatus.setAttribute('aria-live','polite');charName.maxLength=80;
+  charSize.type='number';charSize.min=6;charSize.max=96;charSize.step=.5;charColor.type='color';
+  for(const [v,t] of Object.entries(V2_FONT_NAMES)){const o=el('option',t);o.value=v;charFont.append(o);}
+  const charFlags=['bold','italic','underline','strike'].map(k=>{const input=el('input');input.type='checkbox';return {k,input};});
+  function fillCharacter(){const p=characterPreset(charSelect.value,linkedStyles(editor.state));charFont.value=p.font??'serif';charSize.value=String(p.sizePt??12);charColor.value=p.color??'#202124';for(const {k,input} of charFlags)input.checked=p[k]===true;}
+  function fillCharacters(id){const styles=availableCharacterStyles(linkedStyles(editor.state));charSelect.replaceChildren();for(const item of styles){const o=el('option',item.name);o.value=item.id;charSelect.append(o);}charSelect.value=styles.some(s=>s.id===id)?id:styles[0]?.id??'';if(charSelect.value)fillCharacter();}
+  charSelect.addEventListener('change',fillCharacter);
+  function charProperties(){const sizePt=Number(charSize.value);if(!validPointSize(sizePt))throw Error('Choose a valid font size.');return {font:charFont.value,sizePt,color:charColor.value,...Object.fromEntries(charFlags.map(({k,input})=>[k,input.checked]))};}
+  charDialog.append(el('h2','Character styles'),el('p','Select text before applying a style. Linked styles persist in native Office documents; Word and PDF retain their concrete formatting. Definition updates preserve differing direct overrides.'),presetField('Character style',charSelect),
+   button('Apply character style',()=>{if(!editor||blocked||composing)return;try{commitStyle(applyCharacterStyle(editor.state,charSelect.value));charDialog.close();editor.view.focus();}catch(e){charStatus.textContent=e.message;}}),
+   button('Unlink selected character style',()=>{if(!editor||blocked||composing)return;try{commitStyle(unlinkCharacterStyle(editor.state));charDialog.close();editor.view.focus();}catch(e){charStatus.textContent=e.message;}}),
+   el('h3','Edit character style definition'),presetField('Character style font',charFont),presetField('Character style size',charSize),presetField('Character style color',charColor),...charFlags.map(({k,input})=>presetField('Character style '+k,input)),
+   button('Update character style',()=>{if(!editor||blocked||composing)return;try{commitStyle(changeCharacterStyleDefinition(editor.state,charSelect.value,charProperties()));fillCharacter();charStatus.textContent='Character style updated.';}catch(e){charStatus.textContent=e.message;}}),
+   presetField('New character style name',charName),button('Create character style',()=>{if(!editor||blocked||composing)return;try{const id='style-'+crypto.randomUUID();commitStyle(changeCharacterStyleDefinition(editor.state,id,charProperties(),{create:true,name:charName.value.trim()}));charName.value='';fillCharacters(id);charStatus.textContent='Character style created.';}catch(e){charStatus.textContent=e.message;}}),charStatus,button('Cancel',()=>charDialog.close()));
+  panel.append(charDialog);const charButton=button('Character styles',()=>{if(!editor||blocked||composing||!rich)return;charStatus.textContent='';fillCharacters(editor.getAttributes('officeCharacterStyle').id??'emphasis');charDialog.showModal();});charButton.addEventListener('mousedown',e=>e.preventDefault());format.append(charButton);
+  for(const kind of ['table','academic']){
+   const title=kind==='table'?'Table styles':'Academic styles',d=el('dialog');d.className='office-equation-dialog office-research-dialog';d.setAttribute('aria-label',title);
+   const select=el('select'),name=el('input'),status=el('p'),fill=el('input'),stroke=el('input'),width=el('input'),padding=el('input'),font=el('select'),size=el('input'),color=el('input');status.setAttribute('aria-live','polite');name.maxLength=80;
+   fill.type=stroke.type=color.type='color';width.type=padding.type=size.type='number';width.min=0;width.max=12;width.step=.25;padding.min=0;padding.max=48;padding.step=.5;size.min=6;size.max=96;size.step=.5;
+   for(const [v,t] of Object.entries(V2_FONT_NAMES)){const o=el('option',t);o.value=v;font.append(o);}
+   function values(p={}){fill.value=p.background??'#ffffff';stroke.value=p.borderColor??'#6485b6';width.value=String(p.borderWidthPt??1);padding.value=String(p.cellPaddingPt??4);font.value=p.font??'serif';size.value=String(p.sizePt??12);color.value=p.color??'#202124';}
+   function refreshStyles(id){const styles=availableBlockStyles(kind,linkedStyles(editor.state));select.replaceChildren();for(const item of styles){const o=el('option',item.name);o.value=item.id;select.append(o);}select.value=styles.some(s=>s.id===id)?id:styles[0]?.id??'';values(select.value?blockStylePreset(kind,select.value,linkedStyles(editor.state)):{});}
+   select.addEventListener('change',()=>values(select.value?blockStylePreset(kind,select.value,linkedStyles(editor.state)):{}));
+   const properties=()=>({font:font.value,sizePt:Number(size.value),color:color.value,background:fill.value,borderColor:stroke.value,borderWidthPt:Number(width.value),...(kind==='table'?{cellPaddingPt:Number(padding.value)}:{})});
+   function change(create){if(!editor||blocked||composing)return;try{const id=create?'style-'+crypto.randomUUID():select.value;commitStyle(changeBlockStyleDefinition(editor.state,kind,id,properties(),create?{create:true,name:name.value.trim()}:{}));name.value='';refreshStyles(id);status.textContent=create?'Style created.':'Linked block style updated.';}catch(e){status.textContent=e.message;}}
+   function apply(id){if(!editor||blocked||composing)return;try{commitStyle(applyBlockStyle(editor.state,kind,id));d.close();editor.view.focus();}catch(e){status.textContent=e.message;}}
+   d.append(el('h2',title),el('p','Place the cursor inside a block to apply a reusable style. Linked blocks update together. Native Office retains the style identity; PDF projects the supported appearance.'),presetField('Block style',select),button('Apply block style',()=>apply(select.value)),button('Unlink block style',()=>apply(null)),presetField('Block background',fill),presetField('Block border color',stroke),presetField('Block border width (pt)',width),...(kind==='table'?[presetField('Cell padding (pt)',padding)]:[]),presetField('Block font',font),presetField('Block font size',size),presetField('Block text color',color),button('Update block style',()=>change(false)),presetField('New block style name',name),button('Create block style',()=>change(true)),status,button('Cancel',()=>d.close()));panel.append(d);
+   const open=button(title,()=>{if(!editor||blocked||composing||!rich)return;status.textContent='';refreshStyles(currentStyledBlock(editor.state,kind)?.node.attrs.officeBlockStyleId);d.showModal();});open.addEventListener('mousedown',e=>e.preventDefault());format.append(open);
+  }
   const customColor=el('input');customColor.type='color';customColor.value='#202124';customColor.setAttribute('aria-label','Custom text color');const customColorLabel=el('label','Text color');customColorLabel.append(customColor);customColor.addEventListener('change',()=>{if(editor&&validColor(customColor.value)){setType('color',customColor.value,editor);sync();}});format.append(customColorLabel);
   const customSize=el('input');customSize.type='number';customSize.min=6;customSize.max=96;customSize.step=.5;customSize.value=11;customSize.setAttribute('aria-label','Custom font size');const customSizeLabel=el('label','Font size (pt)');customSizeLabel.append(customSize);customSize.addEventListener('change',()=>{const v=Number(customSize.value);if(editor&&validPointSize(v)){setType('size',v,editor);sync();}});format.append(customSizeLabel);
   const paragraphDialog=el('dialog');paragraphDialog.className='office-equation-dialog';paragraphDialog.setAttribute('aria-label','Paragraph layout');
@@ -356,14 +418,74 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
   };
   workspaceRefresh=onWorkspaceRefresh;
   const findDialog=el('dialog');findDialog.className='office-equation-dialog office-find-dialog';findDialog.setAttribute('aria-label','Find and replace');const query=el('input'),replacement=el('input');query.setAttribute('aria-label','Find query');replacement.setAttribute('aria-label','Replacement text');query.maxLength=2000;replacement.maxLength=2000;const result=el('p');result.setAttribute('aria-live','polite');const findHeading=el('h2','Find and replace');const replaceField=el('label','Replace with');replaceField.append(replacement);const queryField=el('label','Find');queryField.append(query);
-  function hits(){const q=query.value,found=[];if(!q||!editor)return found;editor.state.doc.descendants((n,pos)=>{if(!n.isText)return;let i=0;while((i=n.text.indexOf(q,i))>=0){found.push({from:pos+i,to:pos+i+q.length});i+=q.length;}});return found;}
+  function hits(){
+   const q=query.value,found=[];if(!q||!editor)return found;
+   editor.state.doc.descendants((n,pos)=>{
+    if(!n.isTextblock)return;
+    let text='',start=0,runs=[];
+    function flush(){
+     let i=0,r=0;while((i=text.indexOf(q,i))>=0){
+      const end=i+q.length;while(r<runs.length&&runs[r].end<=i)r++;
+      let marks=runs[r]?.marks??[];
+      for(let j=r+1;j<runs.length&&runs[j].start<end;j++)marks=marks.filter(m=>runs[j].marks.some(x=>x.eq(m)));
+      found.push({from:start+i,to:start+end,marks});i=end;
+     }
+     text='';runs=[];
+    }
+    n.forEach((child,off)=>{
+     // Marks split otherwise adjacent text into multiple nodes. Inline objects,
+     // hard breaks and paragraph boundaries must never become replaceable text.
+     if(!child.isText){flush();return;}
+     if(!text)start=pos+1+off;
+     runs.push({start:text.length,end:text.length+child.text.length,marks:child.marks});text+=child.text;
+    });flush();return false;
+   });return found;
+  }
   function report(){const n=hits().length;result.textContent=query.value?n+' match'+(n===1?'':'es'):'Enter text to search';}
   const findNext=button('Find next match',()=>{const matches=hits();if(!matches.length){report();return;}const hit=matches.find(x=>x.from>=editor.state.selection.to)??matches[0];findDialog.close();editor.chain().focus().setTextSelection(hit).scrollIntoView().run();});
-  const replaceAll=button('Replace all matches',()=>{if(!editor||blocked||composing)return;const matches=hits();if(!matches.length){report();return;}if(!window.confirm('Replace '+matches.length+' matching text occurrence(s)?'))return;try{const tr=editor.state.tr;for(const hit of matches.reverse())tr.insertText(replacement.value,hit.from,hit.to);tr.doc.check();checkRich(snapshot(tr.doc.toJSON()));editor.view.dispatch(tr);report();note.textContent='Replaced '+matches.length+' occurrence(s).';}catch(e){result.textContent=e.message;}});
-  const closeFind=button('Close',()=>findDialog.close());findDialog.append(findHeading,queryField,replaceField,result,findNext,replaceAll,closeFind);panel.append(findDialog);query.addEventListener('input',report);
-  function openFind(withReplace){if(!editor||!active||blocked||composing)return;replaceField.hidden=!withReplace;replaceAll.hidden=!withReplace;report();findDialog.showModal();query.focus();}
+  function replaceMatches(matches){
+   if(!editor||blocked||composing)return;
+   if(matches.length>10000){result.textContent='More than 10,000 replacements. Use a more specific query or replace individually.';return;}
+   try{
+    const tr=editor.state.tr;
+    for(const hit of [...matches].reverse()){
+     // Preserve exactly the formatting common to all characters being replaced;
+     // never extend a partial hyperlink or character-style identity.
+     if(replacement.value)tr.replaceWith(hit.from,hit.to,editor.schema.text(replacement.value,hit.marks));else tr.delete(hit.from,hit.to);
+    }
+    tr.doc.check();checkRich(snapshot(tr.doc.toJSON()));editor.view.dispatch(tr);report();note.textContent='Replaced '+matches.length+' occurrence(s).';
+   }catch(e){result.textContent=e.message;}
+  }
+  const replaceNext=button('Replace next match',()=>{if(!editor||blocked||composing)return;const matches=hits();if(!matches.length){report();return;}const sel=editor.state.selection,hit=matches.find(x=>x.from===sel.from&&x.to===sel.to)??matches.find(x=>x.from>=sel.to)??matches[0];replaceMatches([hit]);});
+  const replaceAll=button('Replace all matches',()=>{if(!editor||blocked||composing)return;const matches=hits();if(!matches.length){report();return;}if(matches.length>10000){result.textContent='More than 10,000 replacements. Use a more specific query or replace individually.';return;}if(!window.confirm('Replace '+matches.length+' matching text occurrence(s)?'))return;replaceMatches(matches);});
+  const closeFind=button('Close',()=>findDialog.close());findDialog.append(findHeading,queryField,replaceField,el('p','Search crosses formatting runs within a paragraph, not inline objects or paragraph boundaries. Replacements retain shared formatting.'),result,findNext,replaceNext,replaceAll,closeFind);panel.append(findDialog);query.addEventListener('input',report);
+  function openFind(withReplace){if(!editor||!active||blocked||composing)return;replaceField.hidden=!withReplace;replaceNext.hidden=!withReplace;replaceAll.hidden=!withReplace;report();findDialog.showModal();query.focus();}
   const findPanelButton=button('Find & replace',()=>openFind(true));findPanelButton.setAttribute('aria-label','Open find and replace');
   doc.addEventListener('keydown',event=>{if(!active)return;if((event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()==='f'&&!findDialog.open){event.preventDefault();openFind(false);}else if(event.key==='Escape'&&doc.body.classList.contains('office-focus-mode')&&!doc.querySelector('dialog[open]'))focusToggle.click();});
+  // Read-only deterministic inspection of the supported guest schema.
+  const doctorDialog=el('dialog');doctorDialog.className='office-equation-dialog office-doctor-dialog';doctorDialog.setAttribute('aria-label','Document Doctor');
+  const doctorSummary=el('p');doctorSummary.setAttribute('aria-live','polite');const doctorIssues=el('div');doctorIssues.className='office-doctor-issues';
+  function refreshDoctor(){
+   if(!editor||!active||blocked||composing)return;
+   const source=snapshot(editor.getJSON()),report=inspectGuestDocument(source);
+   doctorSummary.textContent=report.errors+' error'+(report.errors===1?'':'s')+' · '+report.warnings+' warning'+(report.warnings===1?'':'s')+' · '+report.information+' informational';
+   doctorIssues.replaceChildren();
+   if(!report.issues.length)doctorIssues.append(el('p','No issues found in the supported checks.'));
+   for(const item of report.issues){
+    const row=el('section');row.className='office-doctor-item';row.dataset.severity=item.severity;row.append(el('small',item.severity.toUpperCase()),el('p',item.message));
+    if(item.path?.length)row.append(button('Go to '+item.message,()=>{
+     // Dialog is modal; reject a stale snapshot before navigating.
+     if(JSON.stringify(snapshot(editor.getJSON()))!==JSON.stringify(source)){refreshDoctor();return;}
+     const location=locateNodePath(editor.state.doc,item.path);if(!location){refreshDoctor();return;}
+     const {node,pos}=location,state=editor.state;
+     const selection=node.isAtom&&NodeSelection.isSelectable(node)?NodeSelection.create(state.doc,pos):Selection.near(state.doc.resolve(pos+(node.isTextblock?1:0)),1);
+     doctorDialog.close();editor.view.dispatch(state.tr.setSelection(selection).setMeta('addToHistory',false).scrollIntoView());editor.view.focus();
+    }));
+    doctorIssues.append(row);
+   }
+  }
+  doctorDialog.append(el('h2','Document Doctor'),el('p','Inspect references, citations, heading levels, image descriptions and duplicate research sources. No document changes are made.'),doctorSummary,doctorIssues,button('Refresh inspection',refreshDoctor),button('Close',()=>doctorDialog.close()));panel.append(doctorDialog);
+  const doctorButton=button('Document Doctor',()=>{if(!editor||!active||blocked||composing)return;refreshDoctor();doctorDialog.showModal();});academicPanel.append(doctorButton);
   viewBar.append(zoomLabel,rulerToggle,academicToggle,findPanelButton,focusToggle);
   // Keep the original menu controls available; their command handlers and tests remain valid.
   ribbon.replaceChildren(menuBar,primary,viewBar);

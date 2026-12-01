@@ -8,7 +8,19 @@ async function device(browser,kind){
  await context.route('**/assets/callback.js',r=>r.fulfill({contentType:'text/javascript',body:"import '/tests/integration/fixtures/postgres-entry.js';"}));
  await context.route('https://**/*',r=>r.abort());
  const page=await context.newPage();await page.goto('/');await page.getByRole('button',{name:'Connect THIEPN Account'}).click();
- await expect.poll(async()=>{const callback=page.locator('#callback-state');if(await callback.count()){const message=await callback.textContent();if(message?.startsWith('Synthetic callback rejected'))return message;}return new URL(page.url()).searchParams.get('workspace');},{message:'Synthetic OAuth callback must establish a verified account workspace'}).toBe('account');await expect(page.getByRole('button',{name:'Synchronize now'})).toBeEnabled();
+ // Do not sample a callback locator and page.url() across different documents.
+ // Wait for the navigation-aware assertion, then require a verified account UI.
+ // Keep independent checks of the actual in-document URL and enabled sync gate.
+ try{
+  await expect(page,'Synthetic OAuth callback must navigate to the account workspace').toHaveURL(url=>url.origin==='http://127.0.0.1:8000'&&url.pathname==='/'&&url.searchParams.get('workspace')==='account');
+  await expect(page.getByRole('button',{name:'Synchronize now'}),'Synthetic OAuth callback must establish a verified account workspace').toBeEnabled();
+  expect(await page.evaluate(()=>new URL(location.href).searchParams.get('workspace'))).toBe('account');
+ }catch(error){
+  // Synthetic CI identities only. Report path/state, never OAuth query values or tokens.
+  const diagnostic=await page.evaluate(()=>({path:location.pathname,accountScope:new URLSearchParams(location.search).get('workspace')==='account',callback:document.querySelector('#callback-state')?.textContent?.slice(0,200)??null,boot:document.querySelector('#boot')?.textContent?.slice(0,200)??null,account:document.querySelector('.account-panel p')?.textContent?.slice(0,200)??null})).catch(()=>({unavailable:true}));
+  console.error('Synthetic account setup failed:',JSON.stringify(diagnostic));
+  throw error;
+ }
  return {context,page};
 }
 async function library(page){await page.goto('/?workspace=account');await expect(page.getByRole('button',{name:'Synchronize now'})).toBeEnabled();}

@@ -18,6 +18,7 @@ export function exportMarkdown(rich){
   // Preserve whitespace outside emphasis delimiters.
   const [_,before,core,after]=/^(\s*)([\s\S]*?)(\s*)$/.exec(value);value=core;
   for(const m of marks){
+   if(m.type==='officeCharacterStyle'){warnings.add('Named character-style identity is not included.');continue;}
    if(m.type==='typography'||m.type==='highlight'){warnings.add('Font, color, size and highlight formatting are not included.');continue;}
    if(!value)continue;
    if(m.type==='bold')value='**'+value+'**';
@@ -31,6 +32,7 @@ export function exportMarkdown(rich){
  }
  const text=n=>(n.content??[]).map(inline).join('');
  function block(n){
+  if(n.attrs?.officeBlockStyleId)warnings.add('Linked block styles are not included.');
   if(['paragraph','heading'].includes(n.type)){
    if(Object.entries(n.attrs??{}).some(([k,v])=>k!=='level'&&v!==null&&v!==0))warnings.add('Paragraph alignment, indentation and spacing are not included.');
    return (n.type==='heading'?'#'.repeat(n.attrs.level)+' ':'')+text(n);

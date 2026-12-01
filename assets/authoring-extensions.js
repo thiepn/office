@@ -1,4 +1,7 @@
 import {Mark,Extension} from '@tiptap/core';
+import {Plugin} from '@tiptap/pm/state';
+import {Decoration,DecorationSet} from '@tiptap/pm/view';
+import {blockStylePreset} from './v3/paragraph-presets.js';
 import {FONTS,SIZES,COLORS,ALIGN,SPACING,validTypography} from './authoring-format.js';
 import {V2_FONTS,validPointSize,validColor,colorCSS,validGuestTypography,PARAGRAPH_LIMITS,validParagraphValue} from './page-format.js';
 // Render only trusted constant styles. Import uses schema-checked JSON, not HTML.
@@ -38,3 +41,44 @@ export const GuestParagraph=Extension.create({
   renderHTML:a=>a[k]!==null&&validParagraphValue(k,a[k])?{['data-'+k.toLowerCase()]:String(a[k]),style:cssKeys[k]+':'+a[k]+'pt'}:{}
  }]))}];}
 });
+
+// Guest-only schema extension. No HTML import of linked style registries or IDs.
+export const LinkedParagraphStyles=Extension.create({name:'officeLinkedParagraphStyles',addGlobalAttributes(){return [
+ {types:['doc'],attributes:{officeStyles:{default:null,parseHTML:()=>null,renderHTML:()=>({})}}},
+ {types:['paragraph','heading'],attributes:{officeStyleId:{default:null,parseHTML:()=>null,renderHTML:a=>typeof a.officeStyleId==='string'&&/^[a-z][a-z0-9-]{0,63}$/.test(a.officeStyleId)?{'data-office-style':a.officeStyleId}:{}}}}
+ ];}});
+
+ // Guest-only identity mark; visual properties remain concrete ordinary marks.
+ export const LinkedCharacterStyle=Mark.create({
+  name:'officeCharacterStyle',inclusive:true,excludes:'officeCharacterStyle',
+  addAttributes(){return {id:{default:null}};},
+  // Never reconstruct an identity from pasted arbitrary HTML.
+  renderHTML({mark}){return ['span',{'data-office-character-style':mark.attrs.id},0];}
+ });
+
+ // Resolve only closed, validated properties. Decoration does not alter saved
+ // document content, and the print surface clones the resolved appearance.
+ export const LinkedBlockStyles=Extension.create({name:'officeLinkedBlockStyles',
+  addGlobalAttributes(){return [{types:['table','academicBlock'],attributes:{officeBlockStyleId:{default:null,parseHTML:()=>null,renderHTML:()=>({})}}}];},
+  addProseMirrorPlugins(){
+   function render(doc){
+    const registry=doc.attrs.officeStyles;if(!registry)return DecorationSet.empty;
+    const decorations=[];
+    doc.descendants((node,pos)=>{
+     if(!node.attrs?.officeBlockStyleId)return;
+     const kind=node.type.name==='table'?'table':'academic';let p;try{p=blockStylePreset(kind,node.attrs.officeBlockStyleId,registry);}catch{return;}
+     const styles=[];
+     if(p.font)styles.push('font-family:'+V2_FONTS[p.font]);
+     if(p.sizePt)styles.push('font-size:'+p.sizePt+'pt');
+     if(p.color)styles.push('color:'+p.color);
+     if(p.background)styles.push('--office-block-fill:'+p.background);
+     if(p.borderColor)styles.push('--office-block-stroke:'+p.borderColor);
+     if(p.borderWidthPt!==undefined)styles.push('--office-block-width:'+p.borderWidthPt+'pt');
+     if(p.cellPaddingPt!==undefined)styles.push('--office-block-padding:'+p.cellPaddingPt+'pt');
+     decorations.push(Decoration.node(pos,pos+node.nodeSize,{'data-office-block-style':node.attrs.officeBlockStyleId,class:'office-linked-'+kind,style:styles.join(';')}));
+    });
+    return DecorationSet.create(doc,decorations);
+   }
+   return [new Plugin({state:{init:(_,state)=>render(state.doc),apply:(tr,old)=>tr.docChanged?render(tr.doc):old},props:{decorations(state){return this.getState(state);}}})];
+  }
+ });
