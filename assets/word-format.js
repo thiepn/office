@@ -14,8 +14,8 @@ const xml=s=>'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+s;
 const crcTable=Array.from({length:256},(_,n)=>{for(let i=0;i<8;i++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0;});
 export function crc32(bytes){let n=0xffffffff;for(const b of bytes)n=crcTable[(n^b)&255]^(n>>>8);return (n^0xffffffff)>>>0;}
 function bytes(n,write){const a=new Uint8Array(n);write(new DataView(a.buffer));return a;}
-function concat(parts){const size=parts.reduce((s,p)=>s+p.length,0);if(size>EXPANDED)fail('Package too large.');const out=new Uint8Array(size);let at=0;for(const p of parts){out.set(p,at);at+=p.length;}return out;}
-export function zipStore(files){
+function concat(parts,limit=EXPANDED){const size=parts.reduce((s,p)=>s+p.length,0);if(size>limit)fail('Package too large.');const out=new Uint8Array(size);let at=0;for(const p of parts){out.set(p,at);at+=p.length;}return out;}
+export function zipStore(files,{expanded=EXPANDED}={}){
  const local=[],central=[];let offset=0;
  for(const [name,value] of Object.entries(files)){
   const n=utf.encode(name),data=typeof value==='string'?utf.encode(value):value,crc=crc32(data);
@@ -23,22 +23,22 @@ export function zipStore(files){
   const c=bytes(46,d=>{d.setUint32(0,0x02014b50,true);d.setUint16(4,20,true);d.setUint16(6,20,true);d.setUint16(8,0x800,true);d.setUint16(14,33,true);d.setUint32(16,crc,true);d.setUint32(20,data.length,true);d.setUint32(24,data.length,true);d.setUint16(28,n.length,true);d.setUint32(42,offset,true);});
   local.push(h,n,data);central.push(c,n);offset+=h.length+n.length+data.length;
  }
- const c=concat(central),count=Object.keys(files).length;
+ const c=concat(central,expanded),count=Object.keys(files).length;
  const end=bytes(22,d=>{d.setUint32(0,0x06054b50,true);d.setUint16(8,count,true);d.setUint16(10,count,true);d.setUint32(12,c.length,true);d.setUint32(16,offset,true);});
- return concat([...local,c,end]);
+ return concat([...local,c,end],expanded);
 }
-export async function readWordPackage(input){
- if(!(input instanceof Uint8Array)||input.length<22||input.length>MAX)fail('Invalid or oversized ZIP.');
+export async function readWordPackage(input,{max=MAX,expanded=EXPANDED,maxEntries=256}={}){
+ if(!(input instanceof Uint8Array)||input.length<22||input.length>max)fail('Invalid or oversized ZIP.');
  const d=new DataView(input.buffer,input.byteOffset,input.byteLength),u16=i=>d.getUint16(i,true),u32=i=>d.getUint32(i,true);
  let end=-1;for(let i=input.length-22;i>=Math.max(0,input.length-65557);i--)if(u32(i)===0x06054b50&&i+22+u16(i+20)===input.length){end=i;break;}
  if(end<0||u16(end+4)||u16(end+6)||u16(end+8)!==u16(end+10))fail('Unsupported ZIP directory.');
  const count=u16(end+10),size=u32(end+12),start=u32(end+16);
- if(count>256||start+size!==end)fail('Invalid ZIP directory.');
+ if(count>maxEntries||start+size!==end)fail('Invalid ZIP directory.');
  const entries=new Map();let p=start,total=0;
  for(let i=0;i<count;i++){
   if(p+46>end||u32(p)!==0x02014b50)fail('Malformed ZIP entry.');
   const flags=u16(p+8),method=u16(p+10),crc=u32(p+16),compressed=u32(p+20),length=u32(p+24),nl=u16(p+28),extra=u16(p+30),comment=u16(p+32),off=u32(p+42);
-  if((flags&1)||![0,8].includes(method)||p+46+nl+extra+comment>end||off+30>start||(total+=length)>EXPANDED||length>MAX)fail('Unsupported or oversized ZIP entry.');
+  if((flags&1)||![0,8].includes(method)||p+46+nl+extra+comment>end||off+30>start||(total+=length)>expanded||length>max)fail('Unsupported or oversized ZIP entry.');
   const name=dec.decode(input.subarray(p+46,p+46+nl));
   if(!name||name.startsWith('/')||name.includes('\\')||name.split('/').includes('..')||entries.has(name)||u32(off)!==0x04034b50||u16(off+8)!==method||u16(off+6)&1)fail('Unsafe ZIP path or local entry.');
   const lnl=u16(off+26),lextra=u16(off+28),data=off+30+lnl+lextra;
@@ -53,8 +53,8 @@ export async function readWordPackage(input){
    if(typeof DecompressionStream==='undefined')fail('Compressed Word files are unavailable in this browser.');
    let stream;try{stream=new Blob([input.slice(e.data,e.data+e.compressed)]).stream().pipeThrough(new DecompressionStream('deflate-raw'));}catch{fail('Compressed Word files are unavailable in this browser.');}
    const reader=stream.getReader(),parts=[];let size=0;
-   try{while(true){const r=await reader.read();if(r.done)break;size+=r.value.length;if(size>e.length||size>MAX)fail('Expanded ZIP exceeds declared size.');parts.push(r.value);}}finally{await reader.cancel().catch(()=>{});}
-   out=concat(parts);
+   try{while(true){const r=await reader.read();if(r.done)break;size+=r.value.length;if(size>e.length||size>max)fail('Expanded ZIP exceeds declared size.');parts.push(r.value);}}finally{await reader.cancel().catch(()=>{});}
+   out=concat(parts,expanded);
   }
   if(out.length!==e.length||crc32(out)!==e.crc)fail('ZIP checksum mismatch.');
   return binary?out:dec.decode(out);

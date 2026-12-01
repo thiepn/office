@@ -4,6 +4,7 @@ import {recoverPersistedRecord} from './native-document.js';
 import {validateSyncDocument} from '../sync-contract.js';
 import {verifyDraftRow} from './drafts.js';
 import {createGuestBackup} from '../guest-backup.js';
+import {ARCHIVE_STORES,validateWorkspaceSnapshot} from './workspace-archive.js';
 const get=req=>new Promise((resolve,reject)=>{req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
 export function openRecoveryReader(name=DB_NAME){
  return new Promise((resolve,reject)=>{
@@ -31,6 +32,17 @@ export class RecoveryReader{
    const keys=Object.fromEntries(names.map((name,i)=>[name,rows[i]]));
    return {legacy:keys.documents??[],native:keys.v3Documents??[],drafts:keys.v3Drafts??[]};
   });
+ }
+ async snapshotWorkspace(){
+  const names=Array.from(this.db.objectStoreNames);
+  if(!names.includes('documents'))throw Error('Unknown Office database schema.');
+  const result=await read(this.db,names,async tx=>{
+   const rows=await Promise.all(names.map(n=>get(tx.objectStore(n).getAll())));
+   const all=Object.fromEntries(names.map((n,i)=>[n,rows[i]]));
+   for(const n of names)if(!ARCHIVE_STORES.includes(n)&&n!=='v3SearchIndex'&&all[n].length)throw Error('Unsupported nonempty store: '+n);
+   return Object.fromEntries(ARCHIVE_STORES.map(n=>[n,all[n]??[]]));
+  });
+  return validateWorkspaceSnapshot(result);
  }
  async original(id){
   const row=await read(this.db,['documents'],tx=>get(tx.objectStore('documents').get(id)));

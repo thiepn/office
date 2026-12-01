@@ -5,6 +5,7 @@ import {packNativeRecord,recoverPersistedRecord} from './native-document.js';
 import {create,revise,Conflict} from '../model.js';
 import {validateSyncDocument,documentId} from '../sync-contract.js';
 import {makeDraftRow,verifyDraftRow} from './drafts.js';
+import {ARCHIVE_STORES,validateWorkspaceSnapshot} from './workspace-archive.js';
 export const V3_DB_VERSION=2;
 export const V3_STORES=Object.freeze({
  v3Documents:'id',v3Assets:'id',v3Revisions:'id',v3Projects:'id',v3Sources:'id',
@@ -137,6 +138,36 @@ export class V3MigrationStore{
    }
   });
   return records.length;
+ }
+ async snapshotWorkspace(){
+  const names=[...ARCHIVE_STORES,'v3Projects','v3Sources','v3Settings','v3SearchIndex'];
+  const snapshot=await read(this.db,names,async tx=>{
+   const rows=await Promise.all(names.map(n=>request(tx.objectStore(n).getAll())));
+   const result=Object.fromEntries(names.map((n,i)=>[n,rows[i]]));
+   for(const name of names.filter(n=>!ARCHIVE_STORES.includes(n))){
+    if(result[name].length&&name!=='v3SearchIndex')throw Error('Unsupported nonempty store: '+name);
+    delete result[name];
+   }
+   return result;
+  });
+  return validateWorkspaceSnapshot(snapshot);
+ }
+ async restoreWorkspace(snapshot){
+  await validateWorkspaceSnapshot(snapshot);
+  const ids=new Set([...snapshot.documents,...snapshot.v3Documents].map(d=>d.id));
+  await write(this.db,[...ARCHIVE_STORES],async tx=>{
+   for(const id of ids)if(await request(tx.objectStore('documents').getKey(id))!==undefined||await request(tx.objectStore('v3Documents').getKey(id))!==undefined)throw Error('Native archive contains an existing document ID. Nothing was restored.');
+   for(const name of ARCHIVE_STORES){
+    const store=tx.objectStore(name);
+    for(const row of snapshot[name]){
+     const found=await request(store.get(row.id));
+     if(found!==undefined){
+      if(name!=='v3Assets'||found.mime!==row.mime||found.width!==row.width||found.height!==row.height||!(found.bytes instanceof Uint8Array)||found.bytes.length!==row.bytes.length||!found.bytes.every((b,i)=>b===row.bytes[i]))throw Error('Native archive record collision. Nothing was restored.');
+     }else await request(store.add(row));
+    }
+   }
+  });
+  return ids.size;
  }
  async saveDraft(id,draft){
   const row=await makeDraftRow(id,draft);
