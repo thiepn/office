@@ -15,7 +15,7 @@ export function paragraphPreset(id,registry=defaultLinkedStyles()){
  const typography={font:resolved.font,size:resolved.sizePt,color:resolved.color?.toLowerCase()};
  const attrs={officeAlign:resolved.align,officeSpacing:resolved.lineHeight,officeBefore:resolved.beforePt??0,officeAfter:resolved.afterPt??0,officeIndent:resolved.indentPt??0,officeRightIndent:resolved.rightIndentPt??0,officeFirstLine:resolved.firstLinePt??0};
  if(!typography.font||!typography.color||!validGuestTypography(typography)||!ALIGN.includes(attrs.officeAlign)||!SPACING.includes(attrs.officeSpacing)||Object.entries(attrs).some(([k,v])=>!['officeAlign','officeSpacing'].includes(k)&&!validParagraphValue(k,v)))throw Error('Preset cannot be represented in the current editor.');
- return {level:/^heading-[1-6]$/.test(id)?Number(id.slice(8)):null,typography,attrs,bold:resolved.bold===true};
+ return {level:/^heading-[1-6]$/.test(id)?Number(id.slice(8)):null,typography,attrs,bold:resolved.bold===true,constraints:{keepWithNext:resolved.keepWithNext===true,keepTogether:resolved.keepTogether===true,widowLines:resolved.widowLines??2,orphanLines:resolved.orphanLines??2}};
 }
 export function validateLinkedStyles(registry){
  compileStyleRegistry(registry);

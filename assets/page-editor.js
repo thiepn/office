@@ -4,6 +4,7 @@ import {Decoration,DecorationSet} from '@tiptap/pm/view';
 import {HIGHLIGHTS,validImage,pageHeight,PAGE_LIMIT,IMAGE_LIMIT,V2_FONT_NAMES,validPointSize,validFootnote,validateSection} from './page-format.js';
 import {pageWidth,DEFAULT_LAYOUT} from './authoring-format.js';
 import {planEditorParagraph,planEditorTable} from './v3/page-plan.js';
+import {compileStyleRegistry} from './v3/styles.js';
 
 export const OfficeImage=Node.create({
  name:'officeImage',group:'block',atom:true,selectable:true,draggable:false,
@@ -245,6 +246,7 @@ export function pageLayoutExtension(settings,onReport){
      function nextPage(at,kind='block',table=null){if(current>=PAGE_LIMIT)return false;widget(at,'gap',Math.max(0,capacity-used)+2*margin+GAP,current,kind,table);current++;used=kind==='row'?table.headerHeight:0;if(kind==='line')splitLines++;if(kind==='row')splitRows++;return true;}
      widget(0,'first',margin,1);
      const blocks=[];
+     const styleRegistry=view.state.doc.attrs.officeStyles;let linked=null;try{if(styleRegistry)linked=compileStyleRegistry(styleRegistry);}catch{}
      view.dom.classList.add('office-measuring');
      try{
       view.state.doc.forEach((node,pos)=>{const el=view.nodeDOM(pos);if(el?.nodeType===1)blocks.push({node,pos,el,h:boxHeight(el)});});
@@ -252,14 +254,19 @@ export function pageLayoutExtension(settings,onReport){
        const b=blocks[i],type=b.node.type.name;
        if(type==='officeSectionBreak'){const a=validateSection(b.node.attrs);if(current<PAGE_LIMIT){widget(b.pos+b.node.nodeSize,'gap',Math.max(0,capacity-used)+margin+a.layout.margin*mm+GAP,current,'block',null,a);current++;p=a.layout;sectionPage=a.page;margin=p.margin*mm;capacity=pageHeight(p)*mm-2*margin;used=0;}else oversize++;continue;}
        if(type==='officePageBreak'){nextPage(b.pos+b.node.nodeSize);continue;}
-       const next=blocks[i+1],keep=type==='heading'&&next&&!['officePageBreak','officeSectionBreak'].includes(next.node.type.name)?Math.min(next.h,capacity):0;
+       const next=blocks[i+1];let constraints={};
+       if(linked&&b.node.attrs?.officeStyleId)try{constraints=linked.resolve('paragraph',b.node.attrs.officeStyleId);}catch{}
+       const keepNext=constraints.keepWithNext??(type==='heading'),keep=keepNext&&next&&!['officePageBreak','officeSectionBreak'].includes(next.node.type.name)?Math.min(next.h,capacity):0;
+       // When the pair fits on an empty page, keep the linked paragraph and
+       // following block together before attempting line fragmentation.
+       if(keepNext&&keep>0&&used>0&&b.h+keep<=capacity+EPS&&used+b.h+keep>capacity+EPS)nextPage(b.pos);
        if(type==='paragraph'&&used+b.h>capacity+EPS){
         const lines=paragraphLines(view,b.node,b.pos,b.el);
         if(lines){
          // The measured planner is authoritative for paragraph fragmentation.
          // Keep the existing renderer and native selection behavior. If the
          // configured page cap is reached, retain the bounded legacy fallback.
-         let plan=null;try{plan=planEditorParagraph(lines,used,capacity,EPS,PAGE_LIMIT-current+1);}catch{}
+         let plan=null;try{plan=planEditorParagraph(lines,used,capacity,EPS,PAGE_LIMIT-current+1,{widowLines:constraints.widowLines??2,orphanLines:constraints.orphanLines??2,keepTogether:constraints.keepTogether===true});}catch{}
          if(plan){
           for(let pi=0;pi<plan.pages.length;pi++){
            const planned=plan.pages[pi],fragment=planned.fragments[0];

@@ -2,8 +2,8 @@
 // fixed symbols are emitted; never splice raw TeX into executable Typst code.
 const symbols=Object.freeze({
  ...Object.fromEntries('alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega'.split(' ').map(x=>[x,x])),
- sum:'sum',prod:'product',int:'integral',partial:'diff',nabla:'nabla',infty:'infinity',
- cdot:'dot',times:'times',div:'div',pm:'plus.minus',mp:'minus.plus',le:'<=',leq:'<=',ge:'>=',geq:'>=',neq:'!=',ne:'!=',approx:'approx',equiv:'equiv',sim:'tilde.op',to:'->',rightarrow:'->',leftarrow:'<-',leftrightarrow:'<->',Rightarrow:'=>',Leftarrow:'<=',Leftrightarrow:'<=>',mapsto:'|->',in:'in',notin:'in.not',subset:'subset',subseteq:'subset.eq',supset:'supset',supseteq:'supset.eq',cup:'union',cap:'inter',emptyset:'emptyset',forall:'forall',exists:'exists',neg:'not',land:'and',lor:'or',ldots:'dots.h',cdots:'dots.c',vdots:'dots.v',ddots:'dots.down',
+ sum:'sum',prod:'product',int:'integral',partial:'∂',nabla:'nabla',infty:'infinity',
+ cdot:'dot',times:'times',div:'div',pm:'plus.minus',mp:'minus.plus',le:'<=',leq:'<=',ge:'>=',geq:'>=',neq:'!=',ne:'!=',approx:'approx',equiv:'equiv',sim:'∼',to:'->',rightarrow:'->',leftarrow:'<-',leftrightarrow:'<->',Rightarrow:'=>',Leftarrow:'⇐',Leftrightarrow:'<=>',mapsto:'↦',in:'∈',notin:'∉',subset:'⊂',subseteq:'⊆',supset:'⊃',supseteq:'⊇',cup:'∪',cap:'∩',emptyset:'∅',forall:'∀',exists:'∃',neg:'¬',land:'∧',lor:'∨',ldots:'dots.h',cdots:'dots.c',vdots:'dots.v',ddots:'dots.down',
  sin:'sin',cos:'cos',tan:'tan',log:'log',ln:'ln',exp:'exp',lim:'lim',min:'min',max:'max',sup:'sup',inf:'inf',det:'det',gcd:'gcd'
 });
 export function typstString(value){

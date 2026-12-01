@@ -2,7 +2,7 @@ import {PAGE_DEFAULTS} from '../../assets/page-format.js';
 import {exportTypstProject} from '../../assets/v3/typst-export.js';
 const text=t=>({type:'text',text:t}),p=(...content)=>({type:'paragraph',content}),cell=(type,t)=>({type,attrs:{colspan:1,rowspan:1,colwidth:null},content:[p(text(t))]});
 const id='11111111-1111-4111-8111-111111111111',noteId='22222222-2222-4222-8222-222222222222',srcId='33333333-3333-4333-8333-333333333333';
-const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=';
+const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAYCAIAAAAUMWhjAAAAn0lEQVR42tWW2wnAIAxFY3CczlToZAVnch/7IbRBSx7WFPRHFL3HXEM0lFLAsyE4t1i7bT+nS+d0/BHBgoDqjBegqlMGepydpsx8i5qERCfrzYDeXNEcA4Cq9wxGXQXo91MGry4Acjqa/ZRBMUyliaacu4f8lcgRiIHTeb5Q4oD6q2kqi5S2mtZE68EHq6mT+gNQGvrpPfBQB4Cw/K/iAuhJVrYJ1yWjAAAAAElFTkSuQmCC';
 export const officeTypstFixture={version:2,originalMarkdown:'',page:{...PAGE_DEFAULTS,pageNumbers:true},content:{type:'doc',content:[
  {type:'heading',attrs:{level:1},content:[text('OfficeV3Source heading')]},
  p(text('OfficeV3Latin: Universität Köln. OfficeV3Korean: 수학 연구. Literal #import "never.typ".')),

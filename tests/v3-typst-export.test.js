@@ -19,3 +19,9 @@ test('missing reference rejects the publication instead of emitting misleading n
  const r=JSON.parse(JSON.stringify(officeTypstFixture));r.content.content.find(n=>n.type==='academicBlock').attrs.id='44444444-4444-4444-8444-444444444444';
  assert.throws(()=>exportTypstProject(r),/Unresolved/);
 });
+
+test('corrupt legacy PNG is reported without modifying the stored document',()=>{
+ const r=JSON.parse(JSON.stringify(officeTypstFixture));const image=r.content.content.find(n=>n.type==='officeImage');
+ image.attrs.src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=';
+ const before=JSON.stringify(r);assert.throws(()=>exportTypstProject(r),/Corrupt PNG image/);assert.equal(JSON.stringify(r),before);
+});

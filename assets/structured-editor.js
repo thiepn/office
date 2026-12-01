@@ -180,19 +180,19 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
   const presetSelect=el('select');presetSelect.setAttribute('aria-label','Paragraph preset');
   const presetStatus=el('p');presetStatus.setAttribute('aria-live','polite');
   const presetField=(name,input)=>{const label=el('label',name);input.setAttribute('aria-label',name);label.append(input);return label;};
-  const styleFont=el('select'),styleSize=el('input'),styleColor=el('input'),styleSpacing=el('select'),styleBold=el('input'),styleName=el('input');
+  const styleFont=el('select'),styleSize=el('input'),styleColor=el('input'),styleSpacing=el('select'),styleBold=el('input'),styleName=el('input'),keepNext=el('input'),keepTogether=el('input'),widows=el('input'),orphans=el('input');keepNext.type=keepTogether.type='checkbox';for(const f of [widows,orphans]){f.type='number';f.min=1;f.max=6;f.step=1;}
   styleSize.type='number';styleSize.min=6;styleSize.max=96;styleSize.step=.5;styleColor.type='color';styleBold.type='checkbox';styleName.maxLength=80;
   for(const [v,t] of Object.entries(V2_FONT_NAMES)){const o=el('option',t);o.value=v;styleFont.append(o);}
   for(const v of SPACING){const o=el('option',String(v));o.value=String(v);styleSpacing.append(o);}
-  function fillStyle(){const p=paragraphPreset(presetSelect.value,linkedStyles(editor.state));styleFont.value=p.typography.font;styleSize.value=String(p.typography.size);styleColor.value=p.typography.color;styleSpacing.value=String(p.attrs.officeSpacing);styleBold.checked=p.bold;}
+  function fillStyle(){const p=paragraphPreset(presetSelect.value,linkedStyles(editor.state));styleFont.value=p.typography.font;styleSize.value=String(p.typography.size);styleColor.value=p.typography.color;styleSpacing.value=String(p.attrs.officeSpacing);styleBold.checked=p.bold;keepNext.checked=p.constraints.keepWithNext;keepTogether.checked=p.constraints.keepTogether;widows.value=String(p.constraints.widowLines);orphans.value=String(p.constraints.orphanLines);}
   function fillPresets(id){const styles=availableParagraphStyles(linkedStyles(editor.state));presetSelect.replaceChildren();for(const item of styles){const o=el('option',item.name);o.value=item.id;presetSelect.append(o);}presetSelect.value=styles.some(s=>s.id===id)?id:styles[0].id;fillStyle();}
   presetSelect.addEventListener('change',fillStyle);
   function commitStyle(tr){checkRich(snapshot(tr.doc.toJSON()));editor.view.dispatch(tr);sync();}
-  function properties(){const size=Number(styleSize.value);if(!validPointSize(size))throw Error('Choose a valid font size.');return {font:styleFont.value,sizePt:size,color:styleColor.value,lineHeight:Number(styleSpacing.value),bold:styleBold.checked};}
+  function properties(){const size=Number(styleSize.value);if(!validPointSize(size))throw Error('Choose a valid font size.');return {font:styleFont.value,sizePt:size,color:styleColor.value,lineHeight:Number(styleSpacing.value),bold:styleBold.checked,keepWithNext:keepNext.checked,keepTogether:keepTogether.checked,widowLines:Number(widows.value),orphanLines:Number(orphans.value)};}
   presetDialog.append(el('h2','Paragraph presets'),el('p','Apply a linked paragraph or heading style. This explicitly upgrades the document to the guest-only V3 structured format. Definition changes update linked paragraphs while preserving distinct direct overrides.'),presetField('Paragraph preset',presetSelect),button('Apply paragraph preset',()=>{
    if(!editor||blocked||composing)return;
    try{commitStyle(applyParagraphPreset(editor.state,presetSelect.value));presetDialog.close();editor.view.focus();}catch(e){presetStatus.textContent=e.message;}
-  }),el('h3','Edit style definition'),presetField('Style font',styleFont),presetField('Style font size',styleSize),presetField('Style text color',styleColor),presetField('Style line spacing',styleSpacing),presetField('Style bold',styleBold),button('Update linked style',()=>{
+  }),el('h3','Edit style definition'),presetField('Style font',styleFont),presetField('Style font size',styleSize),presetField('Style text color',styleColor),presetField('Style line spacing',styleSpacing),presetField('Style bold',styleBold),presetField('Keep with next',keepNext),presetField('Keep paragraph together',keepTogether),presetField('Widow lines',widows),presetField('Orphan lines',orphans),button('Update linked style',()=>{
    if(!editor||blocked||composing)return;
    try{commitStyle(changeStyleDefinition(editor.state,presetSelect.value,properties()));fillStyle();presetStatus.textContent='Style updated across linked paragraphs.';}catch(e){presetStatus.textContent=e.message;}
   }),presetField('New paragraph style name',styleName),button('Create paragraph style',()=>{

@@ -39,3 +39,11 @@ test('editor table planner keeps initial header/body together and accounts for r
  const tall=planEditorTable([{h:40},{h:90},{h:20}],40,1,0,100,0,10);
  assert.deepEqual(tall.pages[0].fragments.map(f=>[f.from,f.to]),[[0,2]]);assert.equal(tall.diagnostics[0].code,'oversized-fragment');
 });
+
+test('linked style keep-together and custom widow/orphan rules affect measured editor fragments',()=>{
+ const lines=Array.from({length:4},()=>({h:20}));
+ const whole=planEditorParagraph(lines,40,100,0,10,{keepTogether:true});
+ assert.deepEqual(whole.pages.map(p=>p.fragments.map(f=>[f.from,f.to])),[[],[[0,4]]]);
+ const custom=planEditorParagraph(Array.from({length:8},()=>({h:20})),0,100,0,10,{widowLines:4,orphanLines:3});
+ assert.deepEqual(custom.pages.map(p=>p.fragments.map(f=>[f.from,f.to])),[[[0,4]],[[4,8]]]);
+});

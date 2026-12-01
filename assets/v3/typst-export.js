@@ -5,11 +5,29 @@ import {academicIndex,targetText} from '../academic-format.js';
 import {researchIndex,sourceText,citationText} from '../research-format.js';
 import {DEFAULT_LAYOUT,pageWidth} from '../authoring-format.js';
 import {PAGE_DEFAULTS,imageBytes,colorCSS} from '../page-format.js';
-import {zipStore} from '../word-format.js';
+import {zipStore,crc32} from '../word-format.js';
 import {translateTypstMath,typstString as q} from './typst-math.js';
 const text=s=>'#text('+q(s)+')';
 const wrap=(f,s)=>'#'+f+'['+s+']';
 const fonts={serif:'DejaVu Serif',sans:'DejaVu Sans',mono:'DejaVu Sans Mono',times:'DejaVu Serif',cambria:'DejaVu Serif',calibri:'DejaVu Sans',verdana:'DejaVu Sans',trebuchet:'DejaVu Sans'};
+// Older Office image validation checks format/dimensions rather than all
+// compressed data. Never modify or silently omit an older corrupt asset.
+export function checkPublicationImage(data){
+ if(data.mime!=='png')return data;
+ const bytes=data.bytes,d=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+ let at=8,ended=false,hasData=false,chunks=0;
+ while(at+12<=bytes.length&&++chunks<=10000){
+  const n=d.getUint32(at),end=at+12+n;
+  if(end>bytes.length)throw Error('Corrupt PNG image: invalid chunk length. Replace the image or use native archive recovery.');
+  const kind=String.fromCharCode(...bytes.subarray(at+4,at+8));
+  if(crc32(bytes.subarray(at+4,at+8+n))!==d.getUint32(at+8+n))throw Error('Corrupt PNG image: checksum mismatch. The original document is unchanged.');
+  if(kind==='IDAT')hasData=true;
+  at=end;
+  if(kind==='IEND'){ended=n===0;break;}
+ }
+ if(!ended||!hasData||at!==bytes.length)throw Error('Corrupt PNG image: incomplete image data.');
+ return data;
+}
 function tableGrid(n){
  const rows=n.content??[],grid=Array.from(rows,()=>[]),cells=[];let width=0,head=0,header=true;
  if(!rows.length||rows.length>500)throw Error('Invalid publishing table row count.');
@@ -72,7 +90,7 @@ export function exportTypstProject(rich,{title='Untitled',author='',abstract='',
     if(['left','right','center'].includes(a.officeAlign))content=wrap('align('+a.officeAlign+')',content);
     const block=[];if(a.officeBefore!=null)block.push('above: '+a.officeBefore+'pt');if(a.officeAfter!=null)block.push('below: '+a.officeAfter+'pt');
     if(a.officeIndent||a.officeRightIndent)block.push('inset: (left: '+(a.officeIndent??0)+'pt, right: '+(a.officeRightIndent??0)+'pt)');
-    return (block.length?wrap('block('+block.join(', ')+')',content):content)+'\n\n';
+    return (block.length?wrap('block('+block.join(', ')+')',content):par.length?wrap('block',content):content)+'\n\n';
    }
    case 'heading':return wrap('heading(level: '+a.level+')',children())+'\n';
    case 'officePageBreak':return '#pagebreak()\n';
@@ -99,7 +117,7 @@ export function exportTypstProject(rich,{title='Untitled',author='',abstract='',
    case 'researchCitation':if(!research.sources.has(a.sourceId))throw Error('Missing publication citation source: '+a.sourceId);return wrap('link('+citeLabel(a.sourceId)+')',text(citationText(research,a.sourceId)));
    case 'researchCatalog':return '';
    case 'officeImage':{
-    const data=imageBytes(a.src),path='assets/image-'+(++imageIndex)+'.'+(data.mime==='jpeg'?'jpg':'png');assets[path]=data.bytes;
+    const data=checkPublicationImage(imageBytes(a.src)),path='assets/image-'+(++imageIndex)+'.'+(data.mime==='jpeg'?'jpg':'png');assets[path]=data.bytes;
     const maxPt=(pageWidth(layout)-2*layout.margin)*72/25.4;
     return '#image('+q(path)+', width: '+Math.min(maxPt,a.width*.75).toFixed(2)+'pt, alt: '+q(a.alt)+')\n\n';
    }
