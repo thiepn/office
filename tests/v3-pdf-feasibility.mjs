@@ -24,21 +24,23 @@ try{
  // Replace only that specific import with an equivalent constant function;
  // reject all other source strings, retain the original CSP, and fail if the
  // expected upstream pattern changes. This is a feasibility-only transformation.
- let patched=0;
- const noDynamicEvaluation={name:'bounded-wasm-bindgen-global',setup(build){
-  build.onLoad({filter:/typst_ts_web_compiler(?:_bg)?\.js$/},async args=>{
-   if(!args.path.includes('/@myriaddreamin/typst-ts-web-compiler/'))return;
-   let source=await readFile(args.path,'utf8');
-   const pattern=/new Function\((getStringFromWasm0\([^()]*\))\)/g;
-   source=source.replace(pattern,(_,expression)=>{
-    patched++;
-    return '((code)=>{if(code.trim()!=="return this"&&code.trim()!=="return this;")throw Error("Unexpected dynamic compiler glue: "+code.slice(0,120));return function(){return globalThis;};})('+expression+')';
-   });
-   return {contents:source,loader:'js'};
-  });
- }};
- await build({entryPoints:['tests/fixtures/v3-pdf-probe.mjs'],bundle:true,format:'esm',platform:'browser',target:'es2022',outfile:join(root,'probe.js'),nodePaths:[join(prefix,'node_modules')],plugins:[noDynamicEvaluation]});
- if(patched!==1)throw Error('Expected exactly one pinned compiler global-discovery shim, found '+patched);
+ const built=await build({entryPoints:['tests/fixtures/v3-pdf-probe.mjs'],bundle:true,format:'esm',platform:'browser',target:'es2022',write:false,outfile:join(root,'probe.js'),nodePaths:[join(prefix,'node_modules')]});
+ if(built.outputFiles.length!==1)throw Error('Unexpected compiler probe output.');
+ let js=built.outputFiles[0].text;
+ // Inspect the exact named wasm import observed in the original CSP failure.
+ // The replacement is deliberately applied to the bundled output, not a
+ // guessed upstream filename. Only one Function constructor is permitted.
+ const anchor='__wbg_new_no_args_cb138f77cf6151ee';
+ const at=js.indexOf(anchor);
+ if(at<0||js.indexOf(anchor,at+anchor.length)>=0)throw Error('Expected exactly one pinned global-discovery import.');
+ const region=js.slice(at,at+600);
+ const pattern=/new Function\(\s*(getStringFromWasm\d*\(\s*[\w$]+\s*,\s*[\w$]+\s*\))\s*\)/;
+ const match=pattern.exec(region);
+ if(!match)throw Error('Unexpected pinned import body: '+region.slice(0,320));
+ const replacement='((code)=>{if(code.trim()!=="return this"&&code.trim()!=="return this;")throw Error("Unexpected dynamic compiler glue: "+code.slice(0,120));return function(){return globalThis;};})('+match[1]+')';
+ const offset=at+match.index;
+ js=js.slice(0,offset)+replacement+js.slice(offset+match[0].length);
+ await writeFile(join(root,'probe.js'),js);
  console.log('Applied one bounded compiler global-discovery shim; no unsafe-eval permission.');
  await writeFile(join(root,'index.html'),'<!doctype html><meta charset="utf-8"><title>Office PDF feasibility</title><script type="module" src="/probe.js"></script><p>Compiler fixture</p>');
  const types={'/':'text/html','/probe.js':'text/javascript','/compiler.wasm':'application/wasm','/latin.ttf':'font/ttf','/math.otf':'font/otf','/cjk.ttc':'font/collection'};
