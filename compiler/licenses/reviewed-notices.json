@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "upstreamCommit": "0501ced21131dccc68d12c5602cdb20909a52541",
-  "reviewedAgainst": "Artifact 15492257444, sha256 688282f3a17aa8a25dda85b40aa4b6f04418605394e50aab39325f11c224cdec",
+  "reviewedAgainst": "Artifact 15492257444, sha256 688282f3a17aa8a25dda85b40aa4b6f04418605394e50aab39325f11c224cdec; independently rechecked against artifact 15493217561, sha256 ea72630c706083ed967d0a3efd3b83349c002c3a6ea4d8239d8eb16d5a4756b7",
   "scope": "Engineering notice review, not legal clearance or binary SBOM",
   "rules": [
     {
@@ -20,7 +20,8 @@
       "declared": "MIT OR Apache-2.0",
       "selected": "Apache-2.0",
       "hashes": [
-        "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+        "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1"
       ],
       "note": "Select Apache; both recovered alternatives retained."
     },
@@ -37,7 +38,7 @@
     },
     {
       "name": "hayro-svg",
-      "version": "0.4.0",
+      "version": "0.2.0",
       "declared": "Apache-2.0",
       "selected": "Apache-2.0",
       "hashes": [
@@ -48,7 +49,7 @@
     },
     {
       "name": "hayro-write",
-      "version": "0.4.0",
+      "version": "0.3.0",
       "declared": "Apache-2.0",
       "selected": "Apache-2.0",
       "hashes": [
@@ -234,5 +235,14 @@
       "note": "Preserve shared original NOTICE identifying adapted resvg content_draw_path and test suite, exact published source, full MPL text and CC0 ICC notice where present. Source-form coverage conditional on package verification; binary linkage and complete upstream rights not independently attested.",
       "source": "source-krilla-svg-0.3.0.crate"
     }
-  ]
+  ],
+  "unresolvedEvidence": {
+    "name": "seahash",
+    "version": "4.1.0",
+    "declared": "MIT",
+    "sourceSha256": "1c107b6f4780854c8b126e228ea8869f4d7b71260f962fefb57b996b8959ba6b",
+    "publishedMetadata": "https://docs.rs/crate/seahash/4.1.0/source/Cargo.toml",
+    "downstreamCopyright": "https://metadata.ftp-master.debian.org/changelogs/main/r/rust-seahash/rust-seahash_4.1.0-1_copyright",
+    "finding": "Debian's exact-version copyright file attributes upstream files to ticki and Tom Almeida, 2019–2021, under MIT. This corroborates the published authors and MIT declaration. Original upstream permission/copyright notice still not recovered; do not treat downstream attribution as upstream original."
+  }
 }

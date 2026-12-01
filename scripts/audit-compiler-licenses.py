@@ -207,7 +207,7 @@ def collect(meta, source, out):
               "scope": "Conservative source graph including normal and build dependencies; not binary attestation",
               "packages": entries, "manualReview": review, "reviewedDispositions": reviewed,
               "remainingNoticeGap": [r for r in review if (r['name'],r['version']) not in {(x['name'],x['version']) for x in reviewed}],
-              "redistributionClearance": False}
+              "unresolvedEvidence": decisions["unresolvedEvidence"], "redistributionClearance": False}
     (out / "inventory.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
     (out / "README.txt").write_text("Source-derived compiler dependency license inventory.\n"
         "Review every license expression and any flagged obligations before redistributing.\n"
