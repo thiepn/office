@@ -10,7 +10,12 @@ test('atomic rollback and concurrent CAS preserve one committed revision',async(
    const results=await Promise.allSettled([a.save(d.id,0,{body:'a'}),b.save(d.id,0,{body:'b'})]);
    const before=await a.get(d.id);
    let rejected=false;
-   try{await a.run('readwrite',(s,done,fail)=>{const req=s.put({...before,body:'must roll back'});req.onsuccess=()=>fail(new Error('test rollback'));});}catch(e){rejected=e.message==='test rollback';}
+   await new Promise((resolve,reject)=>{
+    const tx=a.db.transaction('v3Documents','readwrite'),s=tx.objectStore('v3Documents');
+    tx.onabort=()=>{rejected=true;resolve();};tx.oncomplete=()=>reject(Error('Expected abort'));
+    tx.onerror=()=>reject(tx.error??Error('Unexpected write failure'));
+    const req=s.get(d.id);req.onsuccess=()=>{const put=s.put({...req.result,originalMarkdown:'must roll back'});put.onsuccess=()=>tx.abort();};
+   });
    const after=await a.get(d.id);
    return {db:DB_NAME,success:results.filter(x=>x.status==='fulfilled').length,conflicts:results.filter(x=>x.status==='rejected'&&x.reason.name==='Conflict').length,rejected,before,after};
   }finally{a.db.close();b.db.close();}

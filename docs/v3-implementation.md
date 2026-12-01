@@ -28,3 +28,8 @@ One principal draft PR. No merge, deployment, credential provisioning or live Ac
 | OF-09 | Read-only verifier; protected deployment pipeline open |
 
 No V3 release qualification until complete agreed P0/P1 implementation, including actual rendered and exported evidence. Do not mark the draft ready or deploy this foundation.
+
+## Native runtime integration (development candidate)
+- Active guest store now uses the additive IndexedDB version 2 storage, preserving V1/V2 original records unchanged. New records and successful edits use a normalized V3 native persistence envelope with asset references, separate revisions, validated named-style registry and metadata, plus checksum of the exact legacy projection. Existing editor accesses the lossless V1/V2 profile through the same guest API; V3-only content grammar and style controls are not yet integrated. Old V2 builds cannot read schema version 2, so the rollback reader and native archive remain release blockers.
+- Lazy edit migration compares the complete stored source inside the transaction; current-native CAS checks envelope and revision bundle; backup restore refuses all collisions and preserves original imported records. No asset garbage collection enabled. Compatibility revision retention remains 12; protected original migrated records retain imported histories, but full V3 history/snapshot UI and archive are unfinished.
+- Added native roundtrip, metadata preservation, corruption, real browser runtime, legacy migration and native atomic rollback tests. No weakened content preservation assertions. The release allowlist includes the runtime modules. No production deployment.

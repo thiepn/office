@@ -1,6 +1,9 @@
-// Additive guest storage foundation. The current V2 app does not open this API.
+// Additive guest storage and active native persistence for the compatible editor grammar.
 import {DB_NAME} from '../store.js';
-import {canonicalJSON,packLegacyRecord,recoverLegacyRecord,verifyLegacyAsset} from './legacy-bridge.js';
+import {canonicalJSON,packLegacyRecord,recoverLegacyRecord} from './legacy-bridge.js';
+import {packNativeRecord,recoverPersistedRecord} from './native-document.js';
+import {create,revise,Conflict} from '../model.js';
+import {validateSyncDocument} from '../sync-contract.js';
 export const V3_DB_VERSION=2;
 export const V3_STORES=Object.freeze({
  v3Documents:'id',v3Assets:'id',v3Revisions:'id',v3Projects:'id',v3Sources:'id',
@@ -30,6 +33,31 @@ async function read(db,stores,work){
  const tx=db.transaction(stores,'readonly'),done=completed(tx);
  try{const result=await work(tx);await done;return result;}catch(e){try{await done;}catch{}throw e;}
 }
+const allStores=['documents','v3Documents','v3Assets','v3Revisions','v3MigrationJournal'];
+async function write(db,stores,work){
+ const tx=db.transaction(stores,'readwrite'),done=completed(tx);
+ try{const result=await work(tx);await done;return result;}
+ catch(e){try{tx.abort();}catch{}try{await done;}catch{}throw e;}
+}
+async function readBundleIn(tx,document){
+ const row=await request(tx.objectStore('v3Revisions').get(document.id));
+ if(!row)throw Error('Missing revision bundle.');
+ if(!Array.isArray(document.assetRefs)||document.assetRefs.length>10000)throw Error('Invalid asset manifest.');
+ const assets=await Promise.all(document.assetRefs.map(key=>request(tx.objectStore('v3Assets').get(key))));
+ if(assets.some(a=>!a))throw Error('Missing asset bytes.');
+ return {document,revisions:row.history,assets};
+}
+async function putBundle(tx,bundle){
+ const assets=tx.objectStore('v3Assets');
+ for(const asset of bundle.assets){
+  const found=await request(assets.get(asset.id));
+  if(found){
+   if(found.mime!==asset.mime||found.width!==asset.width||found.height!==asset.height||!(found.bytes instanceof Uint8Array)||found.bytes.length!==asset.bytes.length||!found.bytes.every((b,i)=>b===asset.bytes[i]))throw Error('Existing asset bytes conflict.');
+  }else await request(assets.add(asset));
+ }
+ await request(tx.objectStore('v3Documents').put(bundle.document));
+ await request(tx.objectStore('v3Revisions').put({id:bundle.document.id,history:bundle.revisions}));
+}
 export class V3MigrationStore{
  constructor(db){this.db=db;}
  close(){this.db.close();}
@@ -38,15 +66,77 @@ export class V3MigrationStore{
  async readBundle(id){
   return read(this.db,['v3Documents','v3Revisions','v3Assets'],async tx=>{
    const document=await request(tx.objectStore('v3Documents').get(id));
-   if(!document)return null;
-   const revisions=await request(tx.objectStore('v3Revisions').get(id));
-   if(!revisions)throw Error('Missing revision bundle.');
-   const assets=await Promise.all(document.assetRefs.map(key=>request(tx.objectStore('v3Assets').get(key))));
-   if(assets.some(a=>!a))throw Error('Missing asset bytes.');
-   return {document,revisions:revisions.history,assets};
+   return document?readBundleIn(tx,document):null;
   });
  }
- async recover(id){const bundle=await this.readBundle(id);return bundle?recoverLegacyRecord(bundle):null;}
+ async recover(id){const bundle=await this.readBundle(id);return bundle?recoverPersistedRecord(bundle):null;}
+ async state(id){
+  const result=await read(this.db,['documents','v3Documents','v3Revisions','v3Assets'],async tx=>{
+   const native=await request(tx.objectStore('v3Documents').get(id));
+   if(native)return {native,bundle:await readBundleIn(tx,native),legacy:null};
+   return {native:null,bundle:null,legacy:(await request(tx.objectStore('documents').get(id)))??null};
+  });
+  const record=result.bundle?await recoverPersistedRecord(result.bundle):result.legacy;
+  if(record)validateSyncDocument(record,true);
+  return {...result,record};
+ }
+ async get(id){return (await this.state(id)).record??undefined;}
+ async list(){
+  const keys=await read(this.db,['documents','v3Documents'],async tx=>{
+   const [legacy,native]=await Promise.all([request(tx.objectStore('documents').getAllKeys()),request(tx.objectStore('v3Documents').getAllKeys())]);
+   return [...new Set([...legacy,...native])];
+  });
+  const rows=[];for(const id of keys){const record=await this.get(id);if(record)rows.push(record);}return rows;
+ }
+ async add(title,body,rich){
+  const record=create(crypto.randomUUID(),title,body,new Date().toISOString(),rich,true),bundle=await packNativeRecord(record);
+  await write(this.db,allStores,async tx=>{
+   if(await request(tx.objectStore('documents').getKey(record.id))!==undefined||await request(tx.objectStore('v3Documents').getKey(record.id))!==undefined)throw Error('Document ID collision.');
+   await putBundle(tx,bundle);
+  });
+  return record;
+ }
+ async save(id,expected,patch){
+  const state=await this.state(id);
+  if(!state.record||state.record.revision!==expected)throw new Conflict();
+  const next=revise(state.record,expected,patch,new Date().toISOString(),true);
+  if(next===state.record)return next;
+  const previous=state.native?.encoding==='office-native-3'?state.native:null;
+  const bundle=await packNativeRecord(next,previous);
+  await write(this.db,allStores,async tx=>{
+   const current=await request(tx.objectStore('v3Documents').get(id));
+   if(state.native){
+    if(!current||canonicalJSON(current)!==canonicalJSON(state.native))throw new Conflict();
+    const revisions=await request(tx.objectStore('v3Revisions').get(id));
+    if(!revisions||canonicalJSON(revisions.history)!==canonicalJSON(state.bundle.revisions))throw new Conflict();
+   }else{
+    const original=await request(tx.objectStore('documents').get(id));
+    if(current||!original||canonicalJSON(original)!==canonicalJSON(state.legacy))throw new Conflict();
+    await request(tx.objectStore('v3MigrationJournal').put({id,sourceRevision:state.legacy.revision,state:'native-committed',originalProtected:true}));
+   }
+   await putBundle(tx,bundle);
+  });
+  return next;
+ }
+ async restore(records){
+  if(!Array.isArray(records)||records.length>500)throw Error('Invalid workspace backup.');
+  const seen=new Set(),prepared=[];
+  for(const record of records){
+   validateSyncDocument(record,true);
+   if(seen.has(record.id))throw Error('Duplicate document ID.');
+   seen.add(record.id);prepared.push(await packNativeRecord(record));
+  }
+  await write(this.db,allStores,async tx=>{
+   const legacy=tx.objectStore('documents'),native=tx.objectStore('v3Documents');
+   for(const id of seen)if(await request(legacy.getKey(id))!==undefined||await request(native.getKey(id))!==undefined)throw Error('Backup contains an existing document ID. Nothing was restored.');
+   for(let i=0;i<records.length;i++){
+    // Preserve restored legacy history independently of the active compatibility retention window.
+    await request(legacy.add(records[i]));await putBundle(tx,prepared[i]);
+    await request(tx.objectStore('v3MigrationJournal').add({id:records[i].id,sourceRevision:records[i].revision,state:'native-committed',originalProtected:true}));
+   }
+  });
+  return records.length;
+ }
  async migrateLegacy(id){
   const source=await this.legacy(id);if(!source)throw Error('Legacy document not found.');
   const bundle=await packLegacyRecord(source);
