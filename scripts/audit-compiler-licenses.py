@@ -157,6 +157,13 @@ def collect(meta, source, out):
         item = {"name": p["name"], "version": p["version"], "source": p.get("source"),
                 "repository": p.get("repository"), "license": p.get("license"),
                 "features": sorted(nodes[ident]["features"]), "notices": records}
+        if (p['name'], p['version']) == ('krilla', '0.6.0'):
+            icc = (base / 'icc/LICENSE').read_bytes()
+            checksum = sha(icc)
+            if checksum != '469d87b5fa48f8aaf69e25f4fcac3a309c97dbb7d561b917638abdb640e004d9':
+                raise ValueError('Unexpected ICC source license')
+            (notices / (checksum + '.txt')).write_bytes(icc)
+            supplemental.append({'name':'icc/LICENSE','sha256':checksum,'bytes':len(icc),'scope':'Original bundled ICC profile CC0 license'})
         entries.append(item)
         if supplemental:
             item['supplementalEvidence'] = supplemental
@@ -170,10 +177,37 @@ def collect(meta, source, out):
             review.append({"name": p["name"], "version": p["version"], "reason": "Exact published VCS notice candidates recovered; verify applicability: " + item["license"]})
         elif re.search(r"GPL|MPL|EUPL|CDDL|AGPL|LGPL|LicenseRef|BUSL|SSPL", item["license"], re.I):
             review.append({"name": p["name"], "version": p["version"], "reason": "Review license alternatives and source obligations: " + item["license"]})
+    # Reviewed dispositions apply only to the exact observed package/version,
+    # declared expression and original notice digests. Source obligations are
+    # conditional on separate verification of the actual static package.
+    review_file = pathlib.Path(__file__).resolve().parents[1] / 'compiler/licenses/reviewed-notices.json'
+    decisions = json.loads(review_file.read_text())
+    if decisions['schemaVersion'] != 1 or decisions['upstreamCommit'] != UPSTREAM:
+        raise ValueError('Invalid reviewed license baseline')
+    by_key = {(p['name'], p['version']):p for p in entries}
+    reviewed = []
+    for decision in decisions['rules']:
+        key = (decision['name'], decision['version'])
+        package = by_key.get(key)
+        if not package or package['license'] != decision['declared']:
+            raise ValueError('Reviewed license expression changed: ' + str(key))
+        own = {r['sha256'] for r in package['notices'] + package.get('supplementalEvidence', [])}
+        # Shared standard Apache/MPL texts may be supplied by another crate;
+        # at least one original package-specific record must also match.
+        expected = set(decision['hashes'])
+        if not expected.intersection(own) or any(not (notices / (digest + '.txt')).is_file() for digest in expected):
+            raise ValueError('Reviewed notice evidence changed: ' + str(key))
+        if any(sha((notices / (digest + '.txt')).read_bytes()) != digest for digest in expected):
+            raise ValueError('Reviewed notice hash mismatch: ' + str(key))
+        reviewed.append(decision)
+        # Keep the original flags in the evidence. A review disposition is not
+        # a release authorization, especially where a source package is needed.
     report = {"schemaVersion": 1, "upstreamCommit": UPSTREAM, "target": "wasm32-unknown-unknown",
               "requestedFeatures": FEATURES, "cargoLockSha256": sha((source / "Cargo.lock").read_bytes()),
               "scope": "Conservative source graph including normal and build dependencies; not binary attestation",
-              "packages": entries, "manualReview": review}
+              "packages": entries, "manualReview": review, "reviewedDispositions": reviewed,
+              "remainingNoticeGap": [r for r in review if (r['name'],r['version']) not in {(x['name'],x['version']) for x in reviewed}],
+              "redistributionClearance": False}
     (out / "inventory.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
     (out / "README.txt").write_text("Source-derived compiler dependency license inventory.\n"
         "Review every license expression and any flagged obligations before redistributing.\n"

@@ -46,6 +46,12 @@ for package in inventory["packages"]:
         assert hashlib.sha256(data).hexdigest() == checksum
         assert b"===== SHA256 " + checksum.encode() + b" =====\n" + data + b"\n" in bundle
 assert b"not an attested binary SBOM" in bundle and b"manualReview" in bundle
+for decision in inventory['reviewedDispositions']:
+    if 'source' in decision:
+        check(runtime / decision['source'])
+    assert all(digest.encode() in bundle for digest in decision['hashes'])
+assert {(x['name'],x['version']) for x in inventory['remainingNoticeGap']} == {('seahash','4.1.0')}
+assert inventory['redistributionClearance'] is False
 for item in inventory["manualReview"]:
     assert item["name"].encode() in bundle
 print("PASS: actual packaged MPL source archive, manifest, original license text and dependency notices inspected.")

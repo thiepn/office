@@ -1,0 +1,238 @@
+{
+  "schemaVersion": 1,
+  "upstreamCommit": "0501ced21131dccc68d12c5602cdb20909a52541",
+  "reviewedAgainst": "Artifact 15492257444, sha256 688282f3a17aa8a25dda85b40aa4b6f04418605394e50aab39325f11c224cdec",
+  "scope": "Engineering notice review, not legal clearance or binary SBOM",
+  "rules": [
+    {
+      "name": "codespan-reporting",
+      "version": "0.11.1",
+      "declared": "Apache-2.0",
+      "selected": "Apache-2.0",
+      "hashes": [
+        "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+      ],
+      "note": "Exact published revision's Apache text."
+    },
+    {
+      "name": "comemo-macros",
+      "version": "0.5.0",
+      "declared": "MIT OR Apache-2.0",
+      "selected": "Apache-2.0",
+      "hashes": [
+        "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+      ],
+      "note": "Select Apache; both recovered alternatives retained."
+    },
+    {
+      "name": "hayro-interpret",
+      "version": "0.4.0",
+      "declared": "Apache-2.0",
+      "selected": "Apache-2.0",
+      "hashes": [
+        "0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9",
+        "b16873426d5740e081e4cc050fab3c4492d7eec883db3a24560cc46eb0d66c38"
+      ],
+      "note": "Retain upstream NOTICE covering copied Apache-licensed PDF code."
+    },
+    {
+      "name": "hayro-svg",
+      "version": "0.4.0",
+      "declared": "Apache-2.0",
+      "selected": "Apache-2.0",
+      "hashes": [
+        "0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9",
+        "b16873426d5740e081e4cc050fab3c4492d7eec883db3a24560cc46eb0d66c38"
+      ],
+      "note": "Retain upstream NOTICE covering copied Apache-licensed PDF code."
+    },
+    {
+      "name": "hayro-write",
+      "version": "0.4.0",
+      "declared": "Apache-2.0",
+      "selected": "Apache-2.0",
+      "hashes": [
+        "0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9",
+        "b16873426d5740e081e4cc050fab3c4492d7eec883db3a24560cc46eb0d66c38"
+      ],
+      "note": "Retain upstream NOTICE covering copied Apache-licensed PDF code."
+    },
+    {
+      "name": "hayro",
+      "version": "0.4.0",
+      "declared": "Apache-2.0",
+      "selected": "Apache-2.0",
+      "hashes": [
+        "0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9",
+        "b16873426d5740e081e4cc050fab3c4492d7eec883db3a24560cc46eb0d66c38"
+      ],
+      "note": "Retain upstream NOTICE covering copied Apache-licensed PDF code."
+    },
+    {
+      "name": "qcms",
+      "version": "0.3.0",
+      "declared": "MIT",
+      "selected": "MIT",
+      "hashes": [
+        "36d847ae882f6574ebc72f56a4f354e4f104fde4a584373496482e97d52d31bc"
+      ],
+      "note": "Original Mozilla and Marti Maria copyright and permission text retained."
+    },
+    {
+      "name": "roman-numerals-rs",
+      "version": "3.1.0",
+      "declared": "0BSD OR CC0-1.0",
+      "selected": "0BSD",
+      "hashes": [
+        "c744ffc7e120b22e6620b613298dc003a2613c0ae489ee414fb1d473f24f916f"
+      ],
+      "note": "Combined original 0BSD and CC0 text retained."
+    },
+    {
+      "name": "wasmi",
+      "version": "0.51.5",
+      "declared": "MIT/Apache-2.0",
+      "selected": "Apache-2.0",
+      "hashes": [
+        "f031c1608e4a19e8cbcc3394cdba838067e79189610227459e8ffcd669e6f52d",
+        "172bc1497507c1c363496bc23b0f16de8fa8e94befa85db6c8d9fa790e0a8657"
+      ],
+      "note": "Both original alternatives retained."
+    },
+    {
+      "name": "wasmi_collections",
+      "version": "0.51.5",
+      "declared": "MIT/Apache-2.0",
+      "selected": "Apache-2.0",
+      "hashes": [
+        "f031c1608e4a19e8cbcc3394cdba838067e79189610227459e8ffcd669e6f52d",
+        "172bc1497507c1c363496bc23b0f16de8fa8e94befa85db6c8d9fa790e0a8657"
+      ],
+      "note": "Both original alternatives retained."
+    },
+    {
+      "name": "wasmi_core",
+      "version": "0.51.5",
+      "declared": "MIT/Apache-2.0",
+      "selected": "Apache-2.0",
+      "hashes": [
+        "f031c1608e4a19e8cbcc3394cdba838067e79189610227459e8ffcd669e6f52d",
+        "172bc1497507c1c363496bc23b0f16de8fa8e94befa85db6c8d9fa790e0a8657"
+      ],
+      "note": "Both original alternatives retained."
+    },
+    {
+      "name": "wasmi_ir",
+      "version": "0.51.5",
+      "declared": "MIT/Apache-2.0",
+      "selected": "Apache-2.0",
+      "hashes": [
+        "f031c1608e4a19e8cbcc3394cdba838067e79189610227459e8ffcd669e6f52d",
+        "172bc1497507c1c363496bc23b0f16de8fa8e94befa85db6c8d9fa790e0a8657"
+      ],
+      "note": "Both original alternatives retained."
+    },
+    {
+      "name": "wasmparser",
+      "version": "0.228.0",
+      "declared": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "selected": "Apache-2.0",
+      "hashes": [
+        "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+        "268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5",
+        "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+      ],
+      "note": "All declared alternatives retained, including LLVM exception."
+    },
+    {
+      "name": "zune-core",
+      "version": "0.4.12",
+      "declared": "MIT OR Apache-2.0 OR Zlib",
+      "selected": "Apache-2.0",
+      "hashes": [
+        "c6dff146a9f31848ac296faa5a08a4253caf2c384c86f906dc99e7fc0a39cc8c",
+        "7fa429541e55b1509909e058f2d21a37467e4958ec713b357f6e0cf9dc4ee352",
+        "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+      ],
+      "note": "Original project attribution retained plus full Apache text; Zlib alternative also preserved."
+    },
+    {
+      "name": "zune-jpeg",
+      "version": "0.4.21",
+      "declared": "MIT OR Apache-2.0 OR Zlib",
+      "selected": "Apache-2.0",
+      "hashes": [
+        "c6dff146a9f31848ac296faa5a08a4253caf2c384c86f906dc99e7fc0a39cc8c",
+        "7fa429541e55b1509909e058f2d21a37467e4958ec713b357f6e0cf9dc4ee352",
+        "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+      ],
+      "note": "Original project attribution retained plus full Apache text; Zlib alternative also preserved."
+    },
+    {
+      "name": "fxhash",
+      "version": "0.2.1",
+      "declared": "Apache-2.0/MIT",
+      "selected": "Apache-2.0",
+      "hashes": [
+        "42f07fb23f8b37acf45914ccb71df077455a353850e148afeabb5c684f8ebaab",
+        "dcfe6d5350fdf95226486510d15b1cfc110d764428df99c72883e23b349c779a",
+        "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+      ],
+      "note": "Published source header identifies Rust Project Developers and the Apache alternative. Full Apache text plus original source and attribution are retained; no standalone package license/NOTICE was recovered.",
+      "source": "source-fxhash-0.2.1.crate"
+    },
+    {
+      "name": "glidesort",
+      "version": "0.1.2",
+      "declared": "MIT OR Apache-2.0",
+      "selected": "Apache-2.0",
+      "hashes": [
+        "3188f2461c9a705f063b0572c04217d7510c7b6ba3dd5f7fa389a6490d1c9142",
+        "08961b3f37120e88e205e2def4af6da46f9eba8700fa80553fd0b8d8bb3d208a",
+        "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+      ],
+      "note": "Published README and manifest offer Apache. Original complete source and declared authorship retained with full Apache text; no standalone package notice was recovered.",
+      "source": "source-glidesort-0.1.2.crate"
+    },
+    {
+      "name": "option-ext",
+      "version": "0.2.0",
+      "declared": "MPL-2.0",
+      "selected": "MPL-2.0",
+      "hashes": [
+        "66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172"
+      ],
+      "note": "Original license and source-form distribution; verify actual runtime archive before release.",
+      "source": "source-option-ext-0.2.0.crate"
+    },
+    {
+      "name": "krilla",
+      "version": "0.6.0",
+      "declared": "MIT OR Apache-2.0",
+      "selected": "Apache-2.0 + applicable copied MPL code",
+      "hashes": [
+        "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "9d1eb142840c7acfd5511b4dd298cece3f0053f5809228906445cd8a3365592f",
+        "7aa87a70e18c9c160b5a14e24b46a8e407858b21fed635920c701657b4bd7976",
+        "66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172",
+        "469d87b5fa48f8aaf69e25f4fcac3a309c97dbb7d561b917638abdb640e004d9"
+      ],
+      "note": "Preserve shared original NOTICE identifying adapted resvg content_draw_path and test suite, exact published source, full MPL text and CC0 ICC notice where present. Source-form coverage conditional on package verification; binary linkage and complete upstream rights not independently attested.",
+      "source": "source-krilla-0.6.0.crate"
+    },
+    {
+      "name": "krilla-svg",
+      "version": "0.3.0",
+      "declared": "MIT OR Apache-2.0",
+      "selected": "Apache-2.0 + applicable copied MPL code",
+      "hashes": [
+        "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "9d1eb142840c7acfd5511b4dd298cece3f0053f5809228906445cd8a3365592f",
+        "7aa87a70e18c9c160b5a14e24b46a8e407858b21fed635920c701657b4bd7976",
+        "66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172"
+      ],
+      "note": "Preserve shared original NOTICE identifying adapted resvg content_draw_path and test suite, exact published source, full MPL text and CC0 ICC notice where present. Source-form coverage conditional on package verification; binary linkage and complete upstream rights not independently attested.",
+      "source": "source-krilla-svg-0.3.0.crate"
+    }
+  ]
+}

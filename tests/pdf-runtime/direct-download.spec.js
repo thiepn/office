@@ -16,7 +16,13 @@ test('exact static release downloads actual PDFs and preserves source records',a
  const home=await page.goto('/');expect(home.headers()['content-security-policy']).toContain("worker-src 'self'");expect(home.headers()['content-security-policy']).not.toContain('wasm-unsafe-eval');
  const worker=await page.request.get('/assets/v3/pdf-runtime/worker.js');expect(worker.ok()).toBeTruthy();expect(worker.headers()['content-security-policy']).toContain("'wasm-unsafe-eval'");expect(worker.headers()['content-security-policy']).toContain("worker-src 'none'");expect(worker.headers()['content-security-policy']).not.toContain("'unsafe-eval'");
  const {a,b,p,before}=await page.evaluate(async rich=>{
-  const {openOffice}=await import('/assets/store.js'),s=await openOffice();
+  const {openOffice}=await import('/assets/store.js'),{defaultLinkedStyles}=await import('/assets/v3/paragraph-presets.js'),s=await openOffice();
+  rich.version=3;rich.content.attrs={officeStyles:defaultLinkedStyles()};
+  rich.page.header='OfficeV3PortraitHeader';rich.page.footer='OfficeV3PortraitFooter';
+  const section=rich.content.content.find(n=>n.type==='officeSectionBreak');section.attrs.page.header='';section.attrs.page.footer='';
+  const table=rich.content.content.find(n=>n.type==='table');table.attrs={...table.attrs,officeBlockStyleId:'table-grid'};
+  const theorem=rich.content.content.find(n=>n.type==='academicBlock');theorem.attrs.officeBlockStyleId='theorem';
+  const style=rich.content.attrs.officeStyles.styles.find(x=>x.id==='table-grid');style.properties={...style.properties,background:'#f0d9b5',borderColor:'#6e5430',borderWidthPt:1,cellPaddingPt:4};
   const a=await s.add('Direct publication','',rich),b=await s.add('Second chapter','',rich);
   const p=await s.createProject('Combined manuscript');await s.saveProject(p.id,0,{template:'article',chapterIds:[a.id,b.id]});
   const before=JSON.stringify([await s.get(a.id),await s.get(b.id)]);s.close();return {a:a.id,b:b.id,p:p.id,before};

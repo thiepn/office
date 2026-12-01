@@ -16,6 +16,11 @@ for path in office + manuscripts + print_ready:
     for i, (w,h) in enumerate(dims):
         ew,eh = (595.28,841.89) if i%2==0 else (792,612)
         assert abs(float(w)-ew)<1 and abs(float(h)-eh)<1, (path,i,w,h)
+    for i in range(count):
+        page_text = run('pdftotext','-f',str(i+1),'-l',str(i+1),'-layout',str(path),'-')
+        for marker in ('OfficeV3PortraitHeader','OfficeV3PortraitFooter'):
+            assert (marker in page_text) == (i % 2 == 0), (path,i,marker,page_text)
+        assert ('OfficeV3Footnote' in page_text) == (i % 2 == 0), (path,i,'footnote reference page')
     text = run("pdftotext","-layout",str(path),"-")
     for marker in ("Universität Köln","수학","OfficeV3Footnote","OfficeV3Row","OfficeV3Theorem","OfficeV3Landscape","OfficeV3Bibliography","OfficeV3Matrix","OfficeV3Cases","OfficeV3Roots"):
         assert marker in text,(path,marker)

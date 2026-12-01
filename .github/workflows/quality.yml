@@ -91,6 +91,7 @@ jobs:
           name: office-v2-rendered-evidence
           path: |
             test-results/**/v2-*
+            test-results/v3-page-footnote-fragments-*/v3-footnote-*.png
             test-results/v3-page-footnote-fragments-*/error-context.md
             test-results/v3-page-footnote-fragments-*/test-failed-*.png
             test-results/v3-page-footnote-fragments-*/trace.zip
