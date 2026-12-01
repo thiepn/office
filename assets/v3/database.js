@@ -3,7 +3,8 @@ import {DB_NAME} from '../store.js';
 import {canonicalJSON,packLegacyRecord,recoverLegacyRecord} from './legacy-bridge.js';
 import {packNativeRecord,recoverPersistedRecord} from './native-document.js';
 import {create,revise,Conflict} from '../model.js';
-import {validateSyncDocument} from '../sync-contract.js';
+import {validateSyncDocument,documentId} from '../sync-contract.js';
+import {makeDraftRow,verifyDraftRow} from './drafts.js';
 export const V3_DB_VERSION=2;
 export const V3_STORES=Object.freeze({
  v3Documents:'id',v3Assets:'id',v3Revisions:'id',v3Projects:'id',v3Sources:'id',
@@ -136,6 +137,18 @@ export class V3MigrationStore{
    }
   });
   return records.length;
+ }
+ async saveDraft(id,draft){
+  const row=await makeDraftRow(id,draft);
+  await write(this.db,['v3Drafts'],tx=>request(tx.objectStore('v3Drafts').put(row)));
+  return true;
+ }
+ async listDrafts(){
+  const rows=await read(this.db,['v3Drafts'],tx=>request(tx.objectStore('v3Drafts').getAll()));
+  return Promise.all(rows.map(verifyDraftRow));
+ }
+ async clearDraft(id){
+  documentId(id);await write(this.db,['v3Drafts'],tx=>request(tx.objectStore('v3Drafts').delete(id)));return true;
  }
  async migrateLegacy(id){
   const source=await this.legacy(id);if(!source)throw Error('Legacy document not found.');

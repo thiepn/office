@@ -100,6 +100,11 @@ async function library(){
   }catch(e){if(run===generation)status(message,e.message,true);}
  }
  if(accountMode){const drafts=await store.listDrafts();if(accountLocked)return;if(drafts.length){const recovery=el('section',undefined,'account-recovery');recovery.append(el('h2','Recovered unsaved drafts'));for(const item of drafts){recovery.append(button('Export draft '+item.draft.documentId,()=>download('Office recovery',JSON.stringify(item.draft,null,2),true)));}root.prepend(recovery);}}
+ if(!accountMode){
+  const recovery=el('details',undefined,'office-guest-recovery');recovery.append(el('summary','Document recovery and protected originals'));
+  recovery.append(el('p','The independent recovery reader can export protected records and unsaved drafts without changing local storage.'),link('Open recovery reader','/recovery/'));
+  root.append(recovery);
+ }
  if(accountMode){root.prepend(mountMigrationPanel({store,transport:accountRuntime.transport,verify:async()=>{const current=await accountController.verify();return current===store&&accountController.state==='connected';},active:()=>!accountLocked,download,onChange:render}));}
  libraryRefresh=render;await render();
  window.addEventListener('focus',()=>{if(!list.contains(document.activeElement))render();});
@@ -114,13 +119,13 @@ async function editor(){
  const actions=el('div',undefined,'editor-actions'),msg=statusNode(),grid=el('div',undefined,'editor-grid'),paper=el('section',undefined,'paper'),body=el('textarea');body.id='document-body';body.value=doc.body;body.maxLength=200000;body.spellcheck=true;const label=el('label','Document (Markdown)');label.htmlFor=body.id;paper.append(label,body);
  const side=el('aside',undefined,'side'),stats=el('p'),history=el('ol');side.append(el('h2','Document details'),stats,el('h2','Saved revisions'),history);
  let timer,busy=false,conflict=false,dirty=false,visual,discarding=false,draftSequence=0,draftFlight=Promise.resolve();
- const draftId=accountMode?crypto.randomUUID():null;
+ const draftId=crypto.randomUUID();
  const capture=()=>({kind:'thiepn-office-unsaved-draft',documentId:doc.id,baseRevision:doc.revision,title:title.value,body:body.value,rich:visual?.rich??null,recoveryText:visual?.blocked?paper.querySelector('.visual-page')?.innerText??'':null,recordedAt:new Date().toISOString()});
- function queueDraft(){if(!accountMode||accountLocked)return;const sequence=++draftSequence,workspace=store,snapshot=capture();draftFlight=draftFlight.catch(()=>{}).then(()=>workspace.saveDraft(draftId,snapshot)).catch(()=>{if(sequence===draftSequence&&!accountLocked)status(msg,'Draft recovery storage unavailable. Export before leaving.',true);});}
- function clearOwnDraft(){if(!accountMode||accountLocked)return;const workspace=store;++draftSequence;draftFlight=draftFlight.catch(()=>{}).then(()=>workspace.clearDraft(draftId)).catch(()=>{});}
+ function queueDraft(){if(accountLocked)return;const sequence=++draftSequence,workspace=store,snapshot=capture();draftFlight=draftFlight.catch(()=>{}).then(()=>!accountMode&&sequence!==draftSequence?undefined:workspace.saveDraft(draftId,snapshot)).catch(()=>{if(sequence===draftSequence&&!accountLocked)status(msg,'Draft recovery storage unavailable. Export before leaving.',true);});}
+ function clearOwnDraft(){if(accountLocked)return Promise.resolve();const workspace=store;++draftSequence;draftFlight=draftFlight.catch(()=>{}).then(()=>workspace.clearDraft(draftId)).catch(()=>{});return draftFlight;}
  freezeEditor=()=>{if(!accountMode||!dirty&&!busy&&!visual?.blocked)return Promise.resolve();clearTimeout(timer);const snapshot=capture(),workspace=store;return draftFlight.catch(()=>{}).then(()=>workspace.saveDraft(draftId,snapshot));};
  const exportBtn=button('Export Markdown',()=>download(title.value,body.value));
- const reload=button('Reload saved version',async()=>{if(!confirm('Discard unsaved local edits and reload the stored version?'))return;clearTimeout(timer);dirty=false;discarding=true;location.reload();});reload.hidden=true;
+ const reload=button('Reload saved version',async()=>{if(!confirm('Discard unsaved local edits and reload the stored version?'))return;clearTimeout(timer);dirty=false;discarding=true;if(!accountMode)await clearOwnDraft();location.reload();});reload.hidden=true;
  const save=button('Save',()=>persist(),'primary');
  actions.append(save,exportBtn);head.append(titleWrap,actions);side.append(reload);grid.append(paper,side);const back=link('← All documents',libraryURL());if(modernEditor){back.textContent='←';back.setAttribute('aria-label','All documents');back.className='document-back';const titleBox=el('div',undefined,'document-title-box');titleBox.append(titleWrap,msg);head.prepend(back,titleBox);const infoPanel=el('details',undefined,'document-info-panel');infoPanel.append(el('summary','Document details and revision history'),side);grid.append(infoPanel);root.append(el('h1','Document editor'),head,grid);}else root.append(back,el('h1','Document editor'),head,msg,grid);
  function info(){const current=visual?.rich?richText(visual.rich.content):body.value;const words=current.trim()?current.trim().split(/\s+/).length:0;stats.textContent=words+' words · '+current.length+' characters · revision '+doc.revision;history.replaceChildren();for(const v of [...doc.history].reverse()){const item=el('li','Revision '+v.revision+' · '+date(v.updatedAt));if(!accountMode&&modernEditor){const copy=button('Recover revision '+v.revision+' as copy',async()=>{if(busy||accountLocked)return;if(!confirm('Recover revision '+v.revision+' as a separate document? The current document and its history will remain unchanged.'))return;copy.disabled=true;try{const restored=await store.add((v.title.slice(0,90)+' (revision '+v.revision+')').slice(0,120),v.body,v.rich);const a=link('Open recovered document',docURL(restored.id));a.target='_blank';a.rel='noopener noreferrer';item.append(a);status(msg,'Recovered a separate saved copy.');}catch(e){status(msg,e.message,true);copy.disabled=false;}});item.append(copy);}history.append(item);}if(!doc.history.length)history.append(el('li','No previous revisions'));}
@@ -181,5 +186,5 @@ export async function startOffice(runtime=null){
  boot.hidden=true;root.hidden=false;if(location.pathname.startsWith('/docs'))await editor();else await library();
 }
 let poll;
-export function showBootError(e){root.hidden=true;boot.hidden=false;boot.textContent='Office could not open local storage. Existing data has not been deleted.';}
+export function showBootError(e){root.hidden=true;boot.hidden=false;boot.textContent='Office could not open local storage. Existing data has not been deleted.';boot.append(' ',link('Open read-only recovery','/recovery/'));}
 
