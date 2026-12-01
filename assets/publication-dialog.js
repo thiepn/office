@@ -1,5 +1,6 @@
 import {exportPublication,PUBLICATION_TEMPLATES} from './publication-format.js';
 import {exportTypstProject,typstProjectZip} from './v3/typst-export.js';
+import {attachPdfDownload} from './v3/pdf-client.js';
 export function createPublicationDialog(doc,panel,getSnapshot,getTitle){
  const el=(tag,text)=>{const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
  const d=el('dialog');d.className='office-equation-dialog office-research-dialog';d.setAttribute('aria-label','Academic publication');
@@ -25,6 +26,11 @@ export function createPublicationDialog(doc,panel,getSnapshot,getTitle){
    status.textContent=project.warnings.length?'Typst project exported with warnings: '+project.warnings.join(' · '):'Self-contained Typst source project exported.';
   }catch(e){status.textContent=e.message;}
  });
- d.append(el('h2','Academic publication'),label('Template',select),label('Author',author),label('Abstract (optional)',abstract),el('p','Download a complete .tex document. Compile locally twice with XeLaTeX (no shell escape). For immediate browser PDF use Print / Save PDF in the editor.'),download,typst,status,button('Close publication',()=>d.close()));panel.append(d);
+ const pdf=el('button','Download PDF locally'),cancel=el('button','Cancel PDF compilation');pdf.type=cancel.type='button';
+ const job=attachPdfDownload({start:pdf,cancel,status,makeProject:()=>exportTypstProject(getSnapshot(),{title:getTitle()||'Untitled',author:author.value,abstract:abstract.value,template:select.value}),download:bytes=>{
+  const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'})),a=el('a');a.href=url;a.download=(getTitle().replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,80)||'office-publication')+'.pdf';d.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+ }});
+ d.addEventListener('close',()=>job.cancel());
+ d.append(el('h2','Academic publication'),label('Template',select),label('Author',author),label('Abstract (optional)',abstract),el('p','Download a complete .tex document. Compile locally twice with XeLaTeX (no shell escape). Download PDF locally uses an isolated browser compiler with packaged fonts. First compilation loads local assets; no document is uploaded. Unsupported content is reported, not omitted. Print / Save PDF remains available.'),download,typst,pdf,cancel,status,button('Close publication',()=>d.close()));panel.append(d);
  return {open(){try{getSnapshot();status.textContent='';d.showModal();select.focus();}catch(e){status.textContent=e.message;}}};
 }

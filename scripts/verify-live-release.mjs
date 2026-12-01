@@ -24,7 +24,10 @@ export async function verifyLiveRelease({directory,origin,expectedSha,fetcher=fe
  const entries=Object.entries(manifest.files);if(entries.length>20000)throw Error('Too many release files.');
  const expectedHeaders={};
  const rawHeaders=await readFile(join(local,'_headers'),'utf8');
- for(const line of rawHeaders.split('\n').slice(1)){
+ const defaultBlock=rawHeaders.split('\n\n')[0];
+ const workerBlock=rawHeaders.split('\n\n').find(b=>b.startsWith('/assets/v3/pdf-runtime/worker.js\n'));
+ const workerPolicy=workerBlock?.split('\n').find(l=>/^\s+Content-Security-Policy:/.test(l))?.split('Content-Security-Policy:')[1].trim();
+ for(const line of defaultBlock.split('\n').slice(1)){
   const m=/^\s+([^:]+):\s*(.+)$/.exec(line);if(m)expectedHeaders[m[1].toLowerCase()]=m[2].trim();
  }
  for(const name of ['content-security-policy','x-content-type-options','referrer-policy','permissions-policy','cache-control'])if(!expectedHeaders[name])throw Error('Required release header missing: '+name);
@@ -49,6 +52,7 @@ export async function verifyLiveRelease({directory,origin,expectedSha,fetcher=fe
     if(headers.get(name)?.trim()!==value)throw Error('Live header mismatch: '+path+' '+name);
    }
   }
+  if(path==='assets/v3/pdf-runtime/worker.js'&&(!workerPolicy||headers.get('content-security-policy')?.trim()!==workerPolicy||workerPolicy.includes("'unsafe-eval'")||!workerPolicy.includes("'wasm-unsafe-eval'")))throw Error('Live PDF worker CSP mismatch.');
   verified++;
  }
  return {sha:manifest.sha,origin,verified,mode:manifest.mode,accountActivation:false};

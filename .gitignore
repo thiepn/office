@@ -5,3 +5,6 @@ test-results/
 assets/structured-bundle.js
 
 assets/account-bundle.js
+
+assets/v3/pdf-runtime/
+assets/v3/.pdf-runtime-build-*/

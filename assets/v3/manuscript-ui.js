@@ -1,11 +1,12 @@
 // Local manuscript manager. References existing documents; never edits them.
 import {exportManuscriptProject} from './manuscript-export.js';
 import {typstProjectZip} from './typst-export.js';
+import {attachPdfDownload} from './pdf-client.js';
 export function mountManuscriptPanel({root,store,download,documentURL}){
  const doc=root.ownerDocument,el=(tag,text)=>{const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
  const panel=el('details');panel.className='office-manuscript-panel';panel.append(el('summary','Manuscript projects'));
  const status=el('p');status.setAttribute('aria-live','polite');const list=el('div'),newTitle=el('input');newTitle.maxLength=120;newTitle.placeholder='Manuscript title';newTitle.setAttribute('aria-label','New manuscript title');
- let busy=false,request=0;
+ let busy=false,request=0;const pdfJobs=new Set();
  const button=(name,fn)=>{const b=el('button',name);b.type='button';b.addEventListener('click',async()=>{if(busy)return;busy=true;b.disabled=true;try{await fn();}catch(e){status.textContent=e.message;}finally{busy=false;b.disabled=false;}});return b;};
  const field=(name,input)=>{const l=el('label',name);input.setAttribute('aria-label',name);l.append(input);return l;};
  const create=button('Create manuscript',async()=>{await store.createProject(newTitle.value.trim());newTitle.value='';await refresh();status.textContent='Manuscript created.';});
@@ -15,6 +16,7 @@ export function mountManuscriptPanel({root,store,download,documentURL}){
   const seq=++request;if(!panel.open)return;
   try{
    const [projects,rows]=await Promise.all([store.listProjects(),knownRows?Promise.resolve(knownRows):store.list()]);if(seq!==request)return;
+   for(const job of pdfJobs)job.cancel();pdfJobs.clear();
    const byId=new Map(rows.map(d=>[d.id,d]));list.replaceChildren();
    if(!projects.length){list.append(el('p','No manuscripts yet.'));return;}
    for(const p of projects){
@@ -39,10 +41,12 @@ export function mountManuscriptPanel({root,store,download,documentURL}){
     const add=button('Add chapter',async()=>{if(!select.value)throw Error('Choose a structured document.');await changeOrder([...p.chapterIds,select.value]);await refresh();});add.disabled=!select.options.length||p.chapterIds.length>=32;
     const exportButton=button('Export manuscript Typst ZIP',async()=>{const project=await exportManuscriptProject(await store.snapshotProject(p.id));download(p.title+' manuscript',typstProjectZip(project),false,'zip');status.textContent='Manuscript source exported. '+project.warnings.join(' · ');});exportButton.disabled=!p.chapterIds.length;
     const remove=button('Delete manuscript project',async()=>{if(!confirm('Delete only this manuscript project? Its documents will remain unchanged.'))return;await store.deleteProject(p.id,p.revision);await refresh();status.textContent='Manuscript project deleted.';});
-    const controls=el('div');controls.className='office-manuscript-actions';controls.append(select,add,exportButton,remove);card.append(controls);list.append(card);
+    const pdf=el('button','Download manuscript PDF'),cancel=el('button','Cancel manuscript PDF');pdf.type=cancel.type='button';pdf.disabled=!p.chapterIds.length;
+    const job=attachPdfDownload({start:pdf,cancel,status,makeProject:async()=>exportManuscriptProject(await store.snapshotProject(p.id)),download:bytes=>download(p.title+' manuscript',bytes,false,'pdf')});pdfJobs.add(job);
+    const controls=el('div');controls.className='office-manuscript-actions';controls.append(select,add,exportButton,pdf,cancel,remove);card.append(controls);list.append(card);
    }
   }catch(e){if(seq===request)status.textContent=e.message;}
  }
- panel.addEventListener('toggle',()=>{if(panel.open)refresh();else request++;});
+ panel.addEventListener('toggle',()=>{if(panel.open)refresh();else{request++;for(const job of pdfJobs)job.cancel();}});
  return {refresh};
 }
