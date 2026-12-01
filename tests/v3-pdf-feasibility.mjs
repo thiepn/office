@@ -50,7 +50,7 @@ try{
  const argMatch=argPattern.exec(argRegion);
  if(!argMatch)throw Error('Unexpected pinned argument import body: '+argRegion.slice(0,350));
  const argOffset=argAt+argMatch.index;
- const argReplacement='((params,body)=>{throw Error("Unapproved dynamic compiler argument function: "+JSON.stringify({params:params.slice(0,100),body:body.slice(0,200)}));})('+argMatch[1]+','+argMatch[2]+')';
+ const argReplacement='((params,body)=>{if(params.trim()==="path"&&(body.trim()==="return path"||body.trim()==="return path;"))return function(path){return path;};throw Error("Unapproved dynamic compiler argument function: "+JSON.stringify({params:params.slice(0,100),body:body.slice(0,200)}));})('+argMatch[1]+','+argMatch[2]+')';
  js=js.slice(0,argOffset)+argReplacement+js.slice(argOffset+argMatch[0].length);
  await writeFile(join(root,'probe.js'),js);
  console.log('Applied one bounded compiler constant-function shim; no unsafe-eval permission.');
