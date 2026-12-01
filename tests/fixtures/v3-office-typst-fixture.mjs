@@ -15,6 +15,9 @@ export const officeTypstFixture={version:2,originalMarkdown:'',page:{...PAGE_DEF
  {type:'officeImage',attrs:{src:png,alt:'OfficeV3Image',width:40}},
  {type:'officeSectionBreak',attrs:{layout:{paper:'Letter',orientation:'landscape',margin:20},page:{...PAGE_DEFAULTS,pageNumbers:true}}},
  {type:'heading',attrs:{level:1},content:[text('Second section')]},p(text('OfficeV3Landscape')),
+ p(text('OfficeV3Matrix '),{type:'inlineEquation',attrs:{latex:'\\begin{pmatrix}1&2\\\\3&4\\end{pmatrix}'}}),
+ p(text('OfficeV3Cases '),{type:'inlineEquation',attrs:{latex:'\\begin{cases}x&\\text{if }x>0\\\\0&\\text{otherwise}\\end{cases}'}}),
+ p(text('OfficeV3Roots '),{type:'inlineEquation',attrs:{latex:'\\sqrt[3]{8}=2, \\binom{5}{2}=10'}}),
  {type:'researchCatalog',attrs:{sources:[{id:srcId,key:'ref',type:'book',fields:{title:'OfficeV3Bibliography',author:'Example'}}]}}
 ]}};
 export const officeTypstProject=()=>exportTypstProject(officeTypstFixture,{title:'Office V3 manuscript'});

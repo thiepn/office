@@ -3,6 +3,7 @@ import {Plugin,PluginKey,NodeSelection,TextSelection} from '@tiptap/pm/state';
 import {Decoration,DecorationSet} from '@tiptap/pm/view';
 import katex from 'katex';
 import {validateEquation,isEquation,EQUATION_LIMIT,EQUATION_COUNT_LIMIT} from './equation-format.js';
+import {translateTypstMath} from './v3/typst-math.js';
 
 const key=new PluginKey('officeEquationNumbering');
 function numbers(doc){
@@ -53,7 +54,7 @@ function equationNode(display){
 }
 export const InlineEquation=equationNode(false),DisplayEquation=equationNode(true);
 export function selectedEquation(editor){const s=editor.state.selection;return s instanceof NodeSelection&&isEquation(s.node.type.name)?{pos:s.from,node:s.node}:null;}
-export function createEquationDialog(doc,container,onError,validateContent){
+export function createEquationDialog(doc,container,onError,validateContent,{publishing=false}={}){
  const dialog=doc.createElement('dialog');dialog.className='office-equation-dialog';dialog.setAttribute('aria-labelledby','office-equation-heading');
  const form=doc.createElement('form');form.method='dialog';
  function el(tag,text){const x=doc.createElement(tag);if(text!==undefined)x.textContent=text;return x;}
@@ -65,10 +66,24 @@ export function createEquationDialog(doc,container,onError,validateContent){
  const message=el('p');message.setAttribute('aria-live','polite');
  const hint=el('p','Examples: \\frac{a}{b}, \\sqrt{x}, \\sum_{i=1}^n i, \\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}');
  const save=el('button','Apply equation');save.type='submit';const cancel=el('button','Cancel equation');cancel.type='button';cancel.addEventListener('click',()=>dialog.close());
- form.append(heading,label,numberLabel,hint,preview,message,save,cancel);dialog.append(form);container.append(dialog);
+ const palette=el('details');palette.className='office-equation-palette';palette.append(el('summary','Equation templates'));
+ const snippets=[
+  ['Fraction','\\frac{a}{b}'],['Indexed root','\\sqrt[3]{x}'],['Integral','\\int_{a}^{b} f(x)\\,\\mathrm{d}x'],
+  ['Sum','\\sum_{k=1}^{n} k'],['Binomial','\\binom{n}{k}'],['Matrix','\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}'],
+  ['Cases','\\begin{cases}x&\\text{if }x>0\\\\0&\\text{otherwise}\\end{cases}'],['Real numbers','\\mathbb{R}']
+ ];
+ const grid=el('div');grid.className='office-equation-palette-grid';
+ for(const [name,value] of snippets){const button=el('button',name);button.type='button';button.addEventListener('click',()=>{
+  const start=source.selectionStart??source.value.length,end=source.selectionEnd??start;
+  const candidate=source.value.slice(0,start)+value+source.value.slice(end);
+  if(new TextEncoder().encode(candidate).length>EQUATION_LIMIT){message.textContent='Equation source exceeds the size limit.';return;}
+  source.setRangeText(value,start,end,'select');source.focus();refresh();
+ });grid.append(button);}
+ palette.append(grid);const compatibility=el('p');compatibility.setAttribute('aria-live','polite');compatibility.className='office-equation-compatibility';compatibility.hidden=!publishing;
+ form.append(heading,label,numberLabel,hint,palette,preview,compatibility,message,save,cancel);dialog.append(form);container.append(dialog);
  let pending=null;
  function attrs(){return {latex:source.value,...(pending.type==='displayEquation'?{numbered:numbered.checked,id:pending.id}:{})};}
- function refresh(){if(!pending)return false;try{renderEquation(pending.type,attrs(),preview);message.textContent='';save.disabled=false;return true;}catch{preview.replaceChildren();message.textContent='Invalid or unsupported LaTeX. Correct the source before applying.';save.disabled=true;return false;}}
+ function refresh(){if(!pending)return false;try{renderEquation(pending.type,attrs(),preview);message.textContent='';save.disabled=false;if(publishing){try{translateTypstMath(source.value);compatibility.textContent='Supported by the local PDF translation grammar.';}catch{compatibility.textContent='Valid editor equation; local PDF translation is not supported. Use Print / Save PDF or LaTeX export.';}}return true;}catch{preview.replaceChildren();compatibility.textContent='';message.textContent='Invalid or unsupported LaTeX. Correct the source before applying.';save.disabled=true;return false;}}
  source.addEventListener('input',refresh);numbered.addEventListener('change',refresh);
  form.addEventListener('submit',event=>{
   event.preventDefault();if(!pending||!refresh())return;

@@ -7,7 +7,7 @@ import {officeTypstFixture,officeTypstProject} from './fixtures/v3-office-typst-
 test('restricted mathematics translates common scripts, fractions and integrals',()=>{
  assert.equal(translateTypstMath(String.raw`\int_0^1 x \mathrm{d}x = \frac{1}{2}`),'integral_(0)^(1) x upright(d) x = frac(1, 2)');
  assert.equal(translateTypstMath(String.raw`\sqrt{x^2+y^2}`),'sqrt(x^(2) + y^(2))');
- for(const bad of ['#import "x"','a$','#eval','\\unknown{x}','\\begin{matrix}a\\end{matrix}','a^^2','{'])assert.throws(()=>translateTypstMath(bad));
+ for(const bad of ['#import "x"','a$','#eval','\\unknown{x}','\\begin{array}a\\end{array}','a^^2','{'])assert.throws(()=>translateTypstMath(bad));
 });
 test('source project quotes literal user text and retains images, references, notes and section geometry',async()=>{
  const p=officeTypstProject();
@@ -24,4 +24,18 @@ test('corrupt legacy PNG is reported without modifying the stored document',()=>
  const r=JSON.parse(JSON.stringify(officeTypstFixture));const image=r.content.content.find(n=>n.type==='officeImage');
  image.attrs.src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=';
  const before=JSON.stringify(r);assert.throws(()=>exportTypstProject(r),/Corrupt PNG image/);assert.equal(JSON.stringify(r),before);
+});
+
+test('indexed roots, binomials and single-token TeX arguments are translated without changing grouping',()=>{
+ assert.equal(translateTypstMath('\\frac12'),'frac(1, 2)');
+ assert.equal(translateTypstMath('x^12'),'x^(1) 2');
+ assert.equal(translateTypstMath('\\sqrt[3]{x^2}'),'root(3, x^(2))');
+ assert.equal(translateTypstMath('\\binom{n}{k}'),'binom(n, k)');
+ assert.equal(translateTypstMath('\\frac{a,b}{c:d}'),'frac(a \\, b, c \\: d)');
+});
+test('matrix and cases syntax is structured, bounded, and rejects malformed environments',()=>{
+ assert.equal(translateTypstMath('\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}'),'mat(delim: "(", a, b; c, d;)');
+ assert.equal(translateTypstMath('\\begin{bmatrix}\\frac12&x^2\\end{bmatrix}'),'mat(delim: "[", frac(1, 2), x^(2);)');
+ assert.equal(translateTypstMath('\\begin{cases}x&\\text{if }x>0\\\\0&\\text{otherwise}\\end{cases}'),'cases(x & text("if ") x > 0, 0 & text("otherwise"))');
+ for(const bad of ['a&b','\\begin{pmatrix}1&2\\\\3\\end{pmatrix}','\\begin{pmatrix}1\\end{bmatrix}','\\begin{cases}1\\end{cases}','\\begin{matrix}&1\\end{matrix}','\\begin{matrix}1&2\\\\\\end{matrix}','\\begin{matrix}#eval("x")\\end{matrix}'])assert.throws(()=>translateTypstMath(bad));
 });

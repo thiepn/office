@@ -16,7 +16,7 @@ for path in office + manuscripts:
         ew,eh = (595.28,841.89) if i%2==0 else (792,612)
         assert abs(float(w)-ew)<1 and abs(float(h)-eh)<1, (path,i,w,h)
     text = run("pdftotext","-layout",str(path),"-")
-    for marker in ("Universität Köln","수학","OfficeV3Footnote","OfficeV3Row","OfficeV3Theorem","OfficeV3Landscape","OfficeV3Bibliography"):
+    for marker in ("Universität Köln","수학","OfficeV3Footnote","OfficeV3Row","OfficeV3Theorem","OfficeV3Landscape","OfficeV3Bibliography","OfficeV3Matrix","OfficeV3Cases","OfficeV3Roots"):
         assert marker in text,(path,marker)
     if count==4:
         assert "Theorem 2" in text and "citation [2]" in text
