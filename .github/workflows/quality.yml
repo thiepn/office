@@ -25,13 +25,13 @@ jobs:
           npm run build:pdf
       - run: node scripts/prepare-release.mjs /tmp/office-static "$GITHUB_SHA"
       - run: npx playwright install --with-deps chromium firefox webkit
-      - run: npm run test:browser
       - name: Test actual release PDF worker and downloads
         run: OFFICE_STATIC_ROOT=/tmp/office-static npx playwright test --config=playwright.pdf.config.js
       - name: Independently inspect direct PDF downloads
         run: |
           sudo apt-get install -y --no-install-recommends poppler-utils
           python3 tests/verify-direct-pdf.py test-results-pdf
+      - run: npm run test:browser
       - name: Verify generated publication documents with local XeLaTeX
         run: |
           sudo apt-get update -qq

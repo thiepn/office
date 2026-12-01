@@ -8,6 +8,7 @@ import {fontSources,runtimeRoot,chunkLimit,assetLimit,licenseNames,validateRunti
 import {patchTypstGlue} from './patch-typst-glue.mjs';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..'),prefix=join(root,'compiler'),nodeModules=join(prefix,'node_modules'),target=join(root,runtimeRoot);
 const lock=await readFile(join(prefix,'package-lock.json')),pins=JSON.parse(await readFile(join(prefix,'font-packages.json'),'utf8'));
+const binaryPins=JSON.parse(await readFile(join(prefix,'binary-hashes.json'),'utf8'));
 const digest=b=>createHash('sha256').update(b).digest('hex'),meta=b=>({bytes:b.length,sha256:digest(b)});
 for(const [pkg,version] of Object.entries(pins)){
  const actual=execFileSync('dpkg-query',['-W','-f=${Version}',pkg],{encoding:'utf8'}).trim();
@@ -18,6 +19,7 @@ try{
  const assets={};
  for(const [name,path] of Object.entries({'compiler.wasm':join(nodeModules,'@myriaddreamin/typst-ts-web-compiler/pkg/typst_ts_web_compiler_bg.wasm'),...fontSources})){
   const bytes=await readFile(path),parts=[];
+  if(binaryPins[name]?.bytes!==bytes.length||binaryPins[name]?.sha256!==digest(bytes))throw Error('Unqualified compiler/font binary: '+name);
   for(let at=0;at<bytes.length;at+=chunkLimit){
    const part=bytes.subarray(at,at+chunkLimit);await writeFile(join(out,name+'.part'+parts.length),part,{flag:'wx'});parts.push(meta(part));
   }

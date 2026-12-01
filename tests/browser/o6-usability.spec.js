@@ -3,20 +3,27 @@ import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {prepareRelease,headers,releaseFiles} from '../../scripts/prepare-release.mjs';
+import {prepareRelease,headers} from '../../scripts/prepare-release.mjs';
 test('O6 packaged guest release writes, reloads and respects disabled account at phone viewport',async({page})=>{
  const root=await mkdtemp(join(tmpdir(),'office-static-browser-')),out=join(root,'static');
  let server;
  try{
   await prepareRelease({destination:out,sha:'a'.repeat(40)});
-  const files=new Set([...releaseFiles,'release.json']);
+  const manifest=JSON.parse(await readFile(join(out,'release.json'),'utf8'));
+  const files=new Set([...Object.keys(manifest.files).filter(p=>p!=='_headers'),'release.json']);
   server=createServer(async(req,res)=>{
    try{
     const path=new URL(req.url,'http://localhost').pathname.replace(/^\//,'');
     const file=path===''?'index.html':path.endsWith('/')?path+'index.html':path;
     if(!files.has(file)){res.writeHead(404);res.end();return;}
-    for(const line of headers.split('\n').slice(1).filter(Boolean)){const i=line.indexOf(':');res.setHeader(line.slice(0,i).trim(),line.slice(i+1).trim());}
-    res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':file.endsWith('.json')?'application/json':'text/html');
+    const selected=new Map();
+    for(const block of headers.trim().split('\n\n')){
+     const [pattern,...lines]=block.split('\n');
+     if(pattern!=='/*'&&pattern!=='/'+file)continue;
+     for(const raw of lines){const line=raw.trim();if(line.startsWith('! ')){selected.delete(line.slice(2));continue;}const i=line.indexOf(':');if(i<1)throw Error('Invalid header rule');selected.set(line.slice(0,i),line.slice(i+1).trim());}
+    }
+    for(const [name,value] of selected)res.setHeader(name,value);
+    res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':file.endsWith('.json')?'application/json':file.endsWith('.html')?'text/html':'application/octet-stream');
     res.end(await readFile(join(out,file)));
    }catch{res.writeHead(500);res.end();}
   });
