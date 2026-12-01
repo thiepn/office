@@ -33,6 +33,12 @@ jobs:
         run: node scripts/authorize-release.mjs
       - run: npm ci --no-audit --no-fund
       - run: npm run build
+      - name: Install qualified free compiler and fonts
+        run: |
+          npm ci --prefix compiler --ignore-scripts --no-audit --no-fund
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends fonts-dejavu-core=2.37-8build1 fonts-dejavu-extra=2.37-8build1 fonts-lmodern=2.005-1build1 fonts-noto-cjk=1:20240730+repack1-1build1 fontconfig
+          npm run build:pdf
       - name: Prepare static guest-only artifact
         run: node scripts/prepare-release.mjs /tmp/office-static "$GITHUB_SHA"
       - name: Reverify exact main before artifact upload

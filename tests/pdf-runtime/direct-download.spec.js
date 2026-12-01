@@ -1,0 +1,34 @@
+import {test,expect} from '@playwright/test';
+import {readFile} from 'node:fs/promises';
+import {officeTypstFixture} from '../fixtures/v3-office-typst-fixture.mjs';
+test('exact static release downloads actual PDFs and preserves source records',async({page,context},info)=>{
+ const external=[],posts=[],errors=[];
+ context.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:8011/')&&!r.url().startsWith('blob:')&&!r.url().startsWith('data:'))external.push(r.url());if(r.method()!=='GET'&&r.method()!=='HEAD')posts.push(r.method());});
+ page.on('pageerror',e=>errors.push(String(e)));
+ const home=await page.goto('/');expect(home.headers()['content-security-policy']).toContain("worker-src 'self'");expect(home.headers()['content-security-policy']).not.toContain('wasm-unsafe-eval');
+ const worker=await page.request.get('/assets/v3/pdf-runtime/worker.js');expect(worker.ok()).toBeTruthy();expect(worker.headers()['content-security-policy']).toContain("'wasm-unsafe-eval'");expect(worker.headers()['content-security-policy']).toContain("worker-src 'none'");expect(worker.headers()['content-security-policy']).not.toContain("'unsafe-eval'");
+ const {a,b,p,before}=await page.evaluate(async rich=>{
+  const {openOffice}=await import('/assets/store.js'),s=await openOffice();
+  const a=await s.add('Direct publication','',rich),b=await s.add('Second chapter','',rich);
+  const p=await s.createProject('Combined manuscript');await s.saveProject(p.id,0,{template:'article',chapterIds:[a.id,b.id]});
+  const before=JSON.stringify([await s.get(a.id),await s.get(b.id)]);s.close();return {a:a.id,b:b.id,p:p.id,before};
+ },officeTypstFixture);
+ await page.goto('/docs/?id='+a);await expect(page.locator('.tiptap[contenteditable=true]')).toBeVisible();
+ await page.getByText('File',{exact:true}).click();await page.getByRole('button',{name:'Academic publication',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Academic publication'});await expect(dialog).toBeVisible();
+ // Cancellation during initialization, then restart without losing edits.
+ await dialog.getByRole('button',{name:'Download PDF locally',exact:true}).click();
+ await dialog.getByRole('button',{name:'Cancel PDF compilation',exact:true}).click();
+ await expect(dialog.getByText('PDF compilation cancelled. Documents are unchanged.')).toBeVisible();
+ await expect(dialog.getByRole('button',{name:'Download PDF locally',exact:true})).toBeEnabled();
+ const first=page.waitForEvent('download',{timeout:180000});await dialog.getByRole('button',{name:'Download PDF locally',exact:true}).click();
+ const d=await first;const path=info.outputPath('v3-direct-office.pdf');await d.saveAs(path);expect((await readFile(path)).subarray(0,5).toString()).toBe('%PDF-');
+ await expect(dialog.getByText(/^PDF exported locally/)).toBeVisible();await page.screenshot({path:info.outputPath('v3-direct-office.png')});
+ await dialog.getByRole('button',{name:'Close publication'}).click();await page.goto('/');
+ await page.getByText('Manuscript projects',{exact:true}).click();const card=page.locator('.office-manuscript-card');await expect(card.getByRole('heading',{name:'Combined manuscript'})).toBeVisible();
+ const next=page.waitForEvent('download',{timeout:180000});await card.getByRole('button',{name:'Download manuscript PDF',exact:true}).click();
+ const m=await next,mp=info.outputPath('v3-direct-manuscript.pdf');await m.saveAs(mp);expect((await readFile(mp)).subarray(0,5).toString()).toBe('%PDF-');
+ await expect(page.getByText(/^PDF exported locally/)).toBeVisible();await page.screenshot({path:info.outputPath('v3-direct-manuscript.png')});
+ const after=await page.evaluate(async ({a,b})=>{const {openOffice}=await import('/assets/store.js'),s=await openOffice();const value=JSON.stringify([await s.get(a),await s.get(b)]);s.close();return value;},{a,b});
+ expect(after).toBe(before);expect(external).toEqual([]);expect(posts).toEqual([]);expect(errors).toEqual([]);
+});

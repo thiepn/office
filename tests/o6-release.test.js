@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,readFile,mkdir,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
+import {createHash} from 'node:crypto';
+import {runtimeRoot,binaryNames,licenseNames} from '../scripts/pdf-runtime-contract.mjs';
 import {join,dirname} from 'node:path';
 import {prepareRelease,releaseFiles,headers} from '../scripts/prepare-release.mjs';
 import {prepareDatabase} from '../scripts/prepare-database.mjs';
@@ -17,9 +19,14 @@ test('O6 static package allowlist omits internal files and fails closed on enabl
  try{
   const src=join(root,'src');await mkdir(src);
   for(const path of releaseFiles){await mkdir(dirname(join(src,path)),{recursive:true});await writeFile(join(src,path),path==='assets/boot.js'?'startOffice(null)':path==='assets/callback.js'?'disabled':'fixture');}
+  const hash=s=>createHash('sha256').update(s).digest('hex'),meta={bytes:7,sha256:hash('fixture')};
+  const rdir=join(src,runtimeRoot);await mkdir(rdir,{recursive:true});await mkdir(join(src,'compiler'));await writeFile(join(src,'compiler/package-lock.json'),'fixture');
+  const runtime={version:1,lockHash:hash('fixture'),assets:Object.fromEntries(binaryNames.map(n=>[n,{...meta,parts:[meta]}])),licenses:Object.fromEntries(licenseNames.map(n=>[n,meta])),worker:meta};
+  for(const name of ['worker.js',...binaryNames.map(n=>n+'.part0'),...licenseNames])await writeFile(join(rdir,name),'fixture');
+  await writeFile(join(rdir,'runtime-manifest.json'),JSON.stringify(runtime));
   await writeFile(join(src,'assets/account-runtime.ts'),'LIVE_ACCOUNT_ENABLED=false');await writeFile(join(src,'private.sql'),'private');
   const dest=join(root,'out');await prepareRelease({source:src,destination:dest,sha});
-  const manifest=JSON.parse(await readFile(join(dest,'release.json'),'utf8'));assert.equal(manifest.accountActivation,false);assert.equal(manifest.sha,sha);assert.equal(Object.keys(manifest.files).length,releaseFiles.length+1);assert.ok(!Object.hasOwn(manifest.files,'private.sql'));assert.match(headers,/frame-ancestors 'none'/);
+  const manifest=JSON.parse(await readFile(join(dest,'release.json'),'utf8'));assert.equal(manifest.accountActivation,false);assert.equal(manifest.sha,sha);assert.equal(Object.keys(manifest.files).length,releaseFiles.length+3+binaryNames.length+licenseNames.length);assert.ok(!Object.hasOwn(manifest.files,'private.sql'));assert.match(headers,/frame-ancestors 'none'/);
   await assert.rejects(prepareRelease({source:src,destination:dest,sha}));
   await writeFile(join(src,'assets/account-runtime.ts'),'LIVE_ACCOUNT_ENABLED=true');await assert.rejects(prepareRelease({source:src,destination:join(root,'unsafe'),sha}),/boundary/);
  }finally{await rm(root,{recursive:true,force:true});}

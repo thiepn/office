@@ -21,7 +21,7 @@ test('read-only verifier checks manifest, local and live bytes, activation and s
   for(const [name,value] of Object.entries(contents))await writeFile(join(dir,name),value);
   const manifest={schemaVersion:1,sha,mode:'guest-only',accountActivation:false,files:Object.fromEntries(Object.entries(contents).map(([k,v])=>[k,hash(v)]))};
   const json=JSON.stringify(manifest);await writeFile(join(dir,'release.json'),json);
-  const httpHeaders=Object.fromEntries(headers.trim().split('\n').slice(1).map(l=>{const i=l.indexOf(':');return [l.slice(0,i).trim(),l.slice(i+1).trim()];}));
+  const httpHeaders=Object.fromEntries(headers.split('\n\n')[0].trim().split('\n').slice(1).map(l=>{const i=l.indexOf(':');return [l.slice(0,i).trim(),l.slice(i+1).trim()];}));
   const routes={'/release.json':json,'/':'home','/docs/':'docs'};
   const fetcher=async url=>new Response(routes[new URL(url).pathname],{headers:httpHeaders});
   const opts={directory:dir,origin:'https://office.thiepn.dev',expectedSha:sha,fetcher};

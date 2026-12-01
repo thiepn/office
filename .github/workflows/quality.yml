@@ -17,9 +17,21 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: node tests/verify-hub-adapter.mjs
       - run: npm run build
+      - name: Install qualified free compiler and fonts
+        run: |
+          npm ci --prefix compiler --ignore-scripts --no-audit --no-fund
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends fonts-dejavu-core=2.37-8build1 fonts-dejavu-extra=2.37-8build1 fonts-lmodern=2.005-1build1 fonts-noto-cjk=1:20240730+repack1-1build1 fontconfig
+          npm run build:pdf
       - run: node scripts/prepare-release.mjs /tmp/office-static "$GITHUB_SHA"
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run test:browser
+      - name: Test actual release PDF worker and downloads
+        run: OFFICE_STATIC_ROOT=/tmp/office-static npx playwright test --config=playwright.pdf.config.js
+      - name: Independently inspect direct PDF downloads
+        run: |
+          sudo apt-get install -y --no-install-recommends poppler-utils
+          python3 tests/verify-direct-pdf.py test-results
       - name: Verify generated publication documents with local XeLaTeX
         run: |
           sudo apt-get update -qq
@@ -48,3 +60,12 @@ jobs:
           path: test-results/**/v2-*
           if-no-files-found: warn
           retention-days: 3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: office-v3-direct-pdf-evidence
+          path: |
+            test-results/**/v3-direct-*
+            assets/v3/pdf-runtime/runtime-manifest.json
+          if-no-files-found: warn
+          retention-days: 7

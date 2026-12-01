@@ -12,7 +12,7 @@ export function compileLocalPdf(project,{signal,onProgress=()=>{},timeout=120000
    if(error)reject(error);else resolve(result);
   }
   try{
-   worker=new Worker(new URL('./pdf-runtime/worker.js',import.meta.url),{type:'module',name:'office-local-pdf'});
+   worker=new Worker(new URL('/assets/v3/pdf-runtime/worker.js',location.origin),{type:'module',name:'office-local-pdf'});
    signal?.addEventListener('abort',abort,{once:true});
    timer=setTimeout(()=>finish(Error('Local PDF compilation timed out. Source documents are unchanged.')),timeout);
    worker.onmessage=({data})=>{
