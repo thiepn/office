@@ -40,6 +40,18 @@ try{
   const bytes=Buffer.concat(notices);
   await writeFile(join(out,name),bytes,{flag:'wx'});licenses[name]=meta(bytes);
  }
+ // Source obligation from the pinned upstream Cargo.lock, not the npm tree.
+ // Distribute the complete original crate archive alongside executable bytes.
+ const optionExtHash='04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d';
+ const optionExtName='source-option-ext-0.2.0.crate';
+ const sourceResponse=await fetch('https://static.crates.io/crates/option-ext/option-ext-0.2.0.crate',{redirect:'error',signal:AbortSignal.timeout(30000)});
+ if(!sourceResponse.ok)throw Error('MPL-2.0 source archive unavailable: '+sourceResponse.status);
+ const sourceBytes=Buffer.from(await sourceResponse.arrayBuffer());
+ if(!sourceBytes.length||sourceBytes.length>1024*1024||digest(sourceBytes)!==optionExtHash)throw Error('Unqualified option-ext source archive');
+ await writeFile(join(out,optionExtName),sourceBytes,{flag:'wx'});licenses[optionExtName]=meta(sourceBytes);
+ const compilerNoticePath=join(out,'license-typst-compiler.txt');
+ const compilerNotice=Buffer.concat([await readFile(compilerNoticePath),Buffer.from('\n\nSource-derived dependency notice: option-ext 0.2.0 (MPL-2.0). The complete unmodified published crate source, including its license, is distributed with this executable as '+optionExtName+'. SHA-256: '+optionExtHash+'. The same version is available at https://docs.rs/crate/option-ext/0.2.0/source/. This source is provided under the MPL-2.0. Other embedded dependency notices remain subject to the source-license audit.\n')]);
+ await writeFile(compilerNoticePath,compilerNotice);licenses['license-typst-compiler.txt']=meta(compilerNotice);
  const built=await build({entryPoints:[join(root,'assets/v3/pdf-worker.js')],bundle:true,format:'esm',platform:'browser',target:'es2022',write:false,outfile:join(out,'worker.js'),nodePaths:[nodeModules],define:{__OFFICE_PDF_ASSETS__:JSON.stringify(assets)}});
  if(built.outputFiles.length!==1)throw Error('Unexpected compiler worker bundle.');
  const worker=Buffer.from(patchTypstGlue(built.outputFiles[0].text));await writeFile(join(out,'worker.js'),worker,{flag:'wx'});

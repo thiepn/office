@@ -4,11 +4,60 @@ Run on the locked upstream Cargo metadata, not on an inferred npm tree.
 Does not execute Cargo build scripts or compile/replace the existing WASM.
 An inventory is not proof of the contents of the prebuilt binary.
 """
-import argparse, hashlib, json, pathlib, re
+import argparse, hashlib, json, pathlib, re, os, subprocess, tempfile
 UPSTREAM = "0501ced21131dccc68d12c5602cdb20909a52541"
 FEATURES = ["web", "misc"]
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+NOTICE_PATTERN = re.compile(r"^(licen[cs]es?|notice|copying|copyright|unlicense)([_.-].*)?$", re.I)
+def upstream_notices(package, base):
+    """Recover missing crate notices from exact public VCS objects; no checkout.
+    Recovered notices remain candidates for manual applicability review.
+    """
+    repo = package.get("repository") or ""
+    if not re.fullmatch(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo.rstrip("/")):
+        return [], "No approved public GitHub repository"
+    try:
+        info = json.loads((base / ".cargo_vcs_info.json").read_text())
+        git = info["git"]
+        revision = git["sha1"]
+        subpath = info.get("path_in_vcs", "")
+        if git.get("dirty") or not re.fullmatch(r"[a-f0-9]{40}", revision):
+            return [], "No clean exact published VCS revision"
+        if subpath and (not re.fullmatch(r"[A-Za-z0-9_. /-]+", subpath) or any(x in ("", ".", "..") for x in subpath.split("/"))):
+            return [], "Invalid published package path"
+        env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1")
+        with tempfile.TemporaryDirectory(prefix="office-notices-") as temp:
+            def run(*args):
+                return subprocess.run(["git", "-c", "credential.helper=", "-c", "protocol.file.allow=never",
+                    "-c", "protocol.ext.allow=never", "-c", "core.hooksPath=/dev/null", *args],
+                    cwd=temp, env=env, check=True, stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE, timeout=60).stdout
+            run("init", "--bare", "-q")
+            run("fetch", "--depth=1", "--no-tags", "--no-recurse-submodules", repo.rstrip("/"), revision)
+            if run("rev-parse", "FETCH_HEAD").decode().strip() != revision:
+                raise ValueError("Unexpected fetched revision")
+            candidates = []
+            for folder in dict.fromkeys([subpath, ""]):
+                tree = revision + (":" + folder if folder else "")
+                for entry in run("ls-tree", "-z", tree).split(b"\0"):
+                    if not entry:
+                        continue
+                    header, name = entry.split(b"\t", 1)
+                    if header.split()[1] != b"blob":
+                        continue
+                    name = name.decode("utf-8")
+                    if not NOTICE_PATTERN.fullmatch(name):
+                        continue
+                    path = (folder + "/" if folder else "") + name
+                    data = run("show", revision + ":" + path)
+                    if not data or len(data) > 2_000_000:
+                        raise ValueError("Invalid recovered notice size")
+                    candidates.append((name, data, {"repository": repo, "revision": revision, "path": path}))
+            return candidates, "Exact published VCS revision inspected"
+    except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as exc:
+        return [], "Exact VCS notice recovery unavailable: " + type(exc).__name__
+
 def collect(meta, source, out):
     packages = {p["id"]: p for p in meta["packages"]}
     nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
@@ -51,7 +100,7 @@ def collect(meta, source, out):
                     break
         for directory in candidates:
             for f in directory.iterdir():
-                if f.is_file() and re.match(r"^(licen[cs]e|notice|copying|copyright|unlicense)([_.-].*)?$", f.name, re.I):
+                if f.is_file() and NOTICE_PATTERN.fullmatch(f.name):
                     texts.add(f.resolve())
         records = []
         for f in sorted(texts):
@@ -63,12 +112,25 @@ def collect(meta, source, out):
             if not target.exists():
                 target.write_bytes(data)
             records.append({"name": f.name, "sha256": digest, "bytes": len(data)})
+        recovery = None
+        if not records and str(p.get("source")).startswith("registry+"):
+            recovered, recovery = upstream_notices(p, base)
+            for name, data, provenance in recovered:
+                digest = sha(data)
+                target = notices / (digest + ".txt")
+                if not target.exists():
+                    target.write_bytes(data)
+                records.append({"name": name, "sha256": digest, "bytes": len(data), "upstream": provenance})
         item = {"name": p["name"], "version": p["version"], "source": p.get("source"),
                 "repository": p.get("repository"), "license": p.get("license"),
                 "features": sorted(nodes[ident]["features"]), "notices": records}
         entries.append(item)
+        if recovery:
+            item["noticeRecovery"] = recovery
         if not item["license"] or not records:
-            review.append({"name": p["name"], "version": p["version"], "reason": "Missing license expression or packaged notice"})
+            review.append({"name": p["name"], "version": p["version"], "reason": "Missing license expression or packaged notice" + ("; " + recovery if recovery else "")})
+        elif any("upstream" in record for record in records):
+            review.append({"name": p["name"], "version": p["version"], "reason": "Exact published VCS notice candidates recovered; verify applicability: " + item["license"]})
         elif re.search(r"GPL|MPL|EUPL|CDDL|AGPL|LGPL|LicenseRef|BUSL|SSPL", item["license"], re.I):
             review.append({"name": p["name"], "version": p["version"], "reason": "Review license alternatives and source obligations: " + item["license"]})
     report = {"schemaVersion": 1, "upstreamCommit": UPSTREAM, "target": "wasm32-unknown-unknown",

@@ -31,6 +31,9 @@ export function createPublicationDialog(doc,panel,getSnapshot,getTitle){
   const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'})),a=el('a');a.href=url;a.download=(getTitle().replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,80)||'office-publication')+'.pdf';d.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
  }});
  d.addEventListener('close',()=>job.cancel());
- d.append(el('h2','Academic publication'),label('Template',select),label('Author',author),label('Abstract (optional)',abstract),el('p','Download a complete .tex document. Compile locally twice with XeLaTeX (no shell escape). Download PDF locally uses an isolated browser compiler with packaged fonts. First compilation loads local assets; no document is uploaded. Unsupported content is reported, not omitted. Print / Save PDF remains available.'),download,typst,pdf,cancel,status,button('Close publication',()=>d.close()));panel.append(d);
+ const compilerNotices=el('a','Compiler notices and MPL source');compilerNotices.href='/assets/v3/pdf-runtime/license-typst-compiler.txt';compilerNotices.target='_blank';compilerNotices.rel='noopener noreferrer';
+ const compilerSource=el('a','Download option-ext 0.2.0 source');compilerSource.href='/assets/v3/pdf-runtime/source-option-ext-0.2.0.crate';compilerSource.download='option-ext-0.2.0.crate';
+ const licensing=el('p');licensing.append(compilerNotices,doc.createTextNode(' · '),compilerSource);
+ d.append(el('h2','Academic publication'),label('Template',select),label('Author',author),label('Abstract (optional)',abstract),el('p','Download a complete .tex document. Compile locally twice with XeLaTeX (no shell escape). Download PDF locally uses an isolated browser compiler with packaged fonts. First compilation loads local assets; no document is uploaded. Unsupported content is reported, not omitted. Print / Save PDF remains available.'),download,typst,pdf,cancel,licensing,status,button('Close publication',()=>d.close()));panel.append(d);
  return {open(){try{getSnapshot();status.textContent='';d.showModal();select.focus();}catch(e){status.textContent=e.message;}}};
 }
