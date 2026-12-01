@@ -28,7 +28,7 @@ export async function exportManuscriptProject({project,records}){
     for(const source of node.attrs.sources){const id=await mapId('source',source.id);sources.push({...source,id,key:('ch'+(index+1)+'-'+source.key.slice(0,48)+'-'+id.slice(0,8))});}
     return null;
    }
-   const out={...node};
+   const out={...node};if(node.marks){out.marks=node.marks.filter(m=>m.type!=='officeCharacterStyle');if(!out.marks.length)delete out.marks;}
    if(node.attrs){
     const attrs={...node.attrs};delete attrs.officeStyleId;delete attrs.officeStyles;
     if(node.type==='academicBlock'){

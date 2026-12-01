@@ -46,3 +46,19 @@ test('page footnotes reserve space, follow explicit page breaks and survive relo
  await expect(last).toHaveText('2. Second page note');
  await expect(edit.locator('[data-office-footnote]')).toHaveCount(2);
 });
+
+test('linked character styles persist and propagate without changing unrelated text',async({page})=>{
+ await page.goto('/');await page.getByRole('button',{name:'New document',exact:true}).click();
+ const edit=page.locator('.tiptap[contenteditable=true]');await expect(edit).toBeVisible();await edit.click();
+ await page.keyboard.type('Linked text');await page.keyboard.press('Control+a');
+ await page.getByText('Format',{exact:true}).click();await page.getByRole('button',{name:'Character styles',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Character styles'});
+ await dialog.getByLabel('Character style',{exact:true}).selectOption('emphasis');await dialog.getByRole('button',{name:'Apply character style',exact:true}).click();
+ const linked=edit.locator('[data-office-character-style=emphasis]');await expect(linked).toHaveText('Linked text');await expect(page.getByRole('status')).toHaveText('Saved locally');await page.reload();
+ await expect(linked).toHaveText('Linked text');await linked.click();
+ await page.getByText('Format',{exact:true}).click();await page.getByRole('button',{name:'Character styles',exact:true}).click();
+ await dialog.getByLabel('Character style size').fill('18');await dialog.getByLabel('Character style bold').check();
+ await dialog.getByRole('button',{name:'Update character style',exact:true}).click();await expect(dialog.getByText('Character style updated.')).toBeVisible();await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(edit.locator('[data-office-size="18"]')).toHaveText('Linked text');await expect(page.getByRole('status')).toHaveText('Saved locally');await page.reload();
+ await expect(linked).toHaveText('Linked text');await expect(edit.locator('[data-office-size="18"]')).toHaveText('Linked text');
+});

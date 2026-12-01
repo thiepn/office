@@ -44,3 +44,11 @@ export const LinkedParagraphStyles=Extension.create({name:'officeLinkedParagraph
  {types:['doc'],attributes:{officeStyles:{default:null,parseHTML:()=>null,renderHTML:()=>({})}}},
  {types:['paragraph','heading'],attributes:{officeStyleId:{default:null,parseHTML:()=>null,renderHTML:a=>typeof a.officeStyleId==='string'&&/^[a-z][a-z0-9-]{0,63}$/.test(a.officeStyleId)?{'data-office-style':a.officeStyleId}:{}}}}
  ];}});
+
+ // Guest-only identity mark; visual properties remain concrete ordinary marks.
+ export const LinkedCharacterStyle=Mark.create({
+  name:'officeCharacterStyle',inclusive:true,excludes:'officeCharacterStyle',
+  addAttributes(){return {id:{default:null}};},
+  // Never reconstruct an identity from pasted arbitrary HTML.
+  renderHTML({mark}){return ['span',{'data-office-character-style':mark.attrs.id},0];}
+ });

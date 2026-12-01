@@ -20,3 +20,12 @@ test('invalid linked identities and incompatible style definitions are rejected'
  const s=v3();s.content.attrs.officeStyles.defaults.paragraph.font='libertinus-serif';assert.throws(()=>validateRich(s,true),/represented/);
  assert.equal(paragraphPreset('heading-2').typography.size,18);
 });
+
+test('guest character identity validates, persists, and does not change Account or V2 acceptance',async()=>{
+ const r=v3(),text=r.content.content[0].content[0];text.marks=[{type:'italic'},{type:'officeCharacterStyle',attrs:{id:'emphasis'}}];
+ assert.equal(validateRich(r,true),r);
+ const record=create('characters','Characters','', '2026-01-01T00:00:00Z',r,true);
+ assert.deepEqual(await recoverNativeRecord(await packNativeRecord(record)),record);
+ assert.throws(()=>validateRich({...r,version:2},true));
+ text.marks[1].attrs.id='body';assert.throws(()=>validateRich(r,true),/Unknown character style/);
+});

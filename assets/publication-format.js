@@ -54,7 +54,7 @@ export function exportPublication(rich,{title='Untitled',author='',template='art
    const name={bold:'textbf',italic:'emph',code:'texttt',strike:'sout',underline:'uline'}[m.type];
    if(name)s=cmd(name,s);
    else if(m.type==='link'){s+=' ('+texText(m.attrs.href)+')';warn('Links are printed as literal URLs.');}
-   else if(m.type==='typography'||m.type==='highlight')warn('Publication template overrides local typography and highlights.');else if(m.type==='subscript')s=cmd('textsubscript',s);else if(m.type==='superscript')s=cmd('textsuperscript',s);
+   else if(m.type==='officeCharacterStyle')warn('Named character-style identity is not retained.');else if(m.type==='typography'||m.type==='highlight')warn('Publication template overrides local typography and highlights.');else if(m.type==='subscript')s=cmd('textsubscript',s);else if(m.type==='superscript')s=cmd('textsuperscript',s);
   }
   return s;
  }

@@ -4,7 +4,7 @@ import {isEquation,validateEquation,equationRecovery,EQUATION_COUNT_LIMIT} from 
 import {academicIndex,validateAcademicAttrs,academicText} from './academic-format.js';
 import {researchIndex,validateResearchAttrs,citationText,bibliographyText,sourceText} from './research-format.js';
 import {validatePageSettings,validImage,validateV2Mark,validGuestTypography,validParagraphValue,validFootnote,footnoteIndex,validateSection,SECTION_LIMIT} from './page-format.js';
-import {validateLinkedStyles,availableParagraphStyles} from './v3/paragraph-presets.js';
+import {validateLinkedStyles,availableParagraphStyles,availableCharacterStyles} from './v3/paragraph-presets.js';
 export const RICH_VERSION=1;
 const nodes=new Set(['doc','paragraph','text','heading','blockquote','bulletList','orderedList','listItem','codeBlock','hardBreak','horizontalRule','table','tableRow','tableHeader','tableCell','inlineEquation','displayEquation','academicBlock','academicReference','researchCatalog','researchCitation']);
 const marks=new Set(['bold','italic','code','strike','underline','link','typography']);
@@ -15,7 +15,7 @@ export function safeLink(value){
 export function validateRich(rich,guest=false){
  const v3=guest===true&&rich?.version===3,v2=guest===true&&[2,3].includes(rich?.version);
  const linked=v3?rich.content?.attrs?.officeStyles:null;if(linked!==undefined&&linked!==null)validateLinkedStyles(linked);
- const linkedIds=new Set(linked?availableParagraphStyles(linked).map(s=>s.id):[]);
+ const linkedIds=new Set(linked?availableParagraphStyles(linked).map(s=>s.id):[]),characterIds=new Set(linked?availableCharacterStyles(linked).map(s=>s.id):[]);
  if(!rich||(!v2&&rich.version!==1)||typeof rich.originalMarkdown!=='string'||rich.originalMarkdown.length>200000||rich.content?.type!=='doc')throw new Error('Unsupported structured document format.');
  if(Object.keys(rich).some(k=>!['version','originalMarkdown','content','layout',...(v2?['page']:[])].includes(k)))throw new Error('Unknown structured envelope field.');
  if(rich.layout!==undefined)validateLayout(rich.layout);
@@ -51,9 +51,10 @@ export function validateRich(rich,guest=false){
   if(n.type==='text'){if(typeof n.text!=='string'||!n.text.length||n.content)throw new Error('Invalid text node.');text+=n.text.length;}
   else if(n.text!==undefined)throw new Error('Unexpected text.');
   if(n.marks!==undefined){
-   if(!Array.isArray(n.marks)||n.type!=='text'||n.marks.length>(v2?10:7))throw new Error('Invalid marks.');
+   if(!Array.isArray(n.marks)||n.type!=='text'||n.marks.length>(v3?11:v2?10:7))throw new Error('Invalid marks.');
    for(const m of n.marks){
-    if(!m||(!marks.has(m.type)&&!(v2&&validateV2Mark(m)))||Object.keys(m).some(k=>!['type','attrs'].includes(k)))throw new Error('Unsupported mark.');
+    if(!m||(!marks.has(m.type)&&!(v2&&validateV2Mark(m))&&!(v3&&m.type==='officeCharacterStyle'))||Object.keys(m).some(k=>!['type','attrs'].includes(k)))throw new Error('Unsupported mark.');
+    if(v3&&m.type==='officeCharacterStyle'){if(!m.attrs||Object.keys(m.attrs).join(',')!=='id'||!characterIds.has(m.attrs.id))throw Error('Unknown character style.');continue;}
     if(v2&&['highlight','subscript','superscript'].includes(m.type)){if(!validateV2Mark(m))throw Error('Invalid extended typography.');continue;}
     if(m.type==='link'){
      const a=m.attrs;if(!a||!safeLink(a.href)||Object.keys(a).some(k=>!['href','target','rel','class','title'].includes(k))||![undefined,null,'_blank'].includes(a.target)||![undefined,null,'noopener noreferrer','noopener noreferrer nofollow'].includes(a.rel)||![undefined,null].includes(a.class)||![undefined,null].includes(a.title))throw new Error('Unsafe link.');

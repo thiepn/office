@@ -62,6 +62,7 @@ export function exportTypstProject(rich,{title='Untitled',author='',abstract='',
  function marked(n){
   let s=text(n.text);
   for(const m of n.marks??[]){
+   if(m.type==='officeCharacterStyle')continue;
    if(m.type==='typography'){
     const args=[];if(m.attrs.font){const family=fonts[m.attrs.font];if(!family)throw Error('Unsupported publication font.');args.push('font: ('+q(family)+', "Noto Serif CJK KR")');if(!['serif','sans','mono'].includes(m.attrs.font))warnings.add('System fonts are mapped to local DejaVu equivalents.');}
     if(m.attrs.size!=null)args.push('size: '+m.attrs.size+'pt');

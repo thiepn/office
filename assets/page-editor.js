@@ -97,7 +97,7 @@ function boxHeight(el){const r=documentRect(el.getBoundingClientRect(),viewScale
 // Discover visual line starts in ordinary text paragraphs without splitting stored
 // ProseMirror nodes. Binary search each text run's measured line transition.
 function paragraphLines(view,node,pos,el){
- if(node.type.name!=='paragraph'||!node.childCount||node.content.size>50000||Array.from({length:node.childCount},(_,i)=>node.child(i)).some(n=>n.type.name!=='officeFootnote'&&(!n.isText||n.marks.some(m=>!['bold','italic','strike','underline','link','highlight','typography'].includes(m.type.name)))))return null;
+ if(node.type.name!=='paragraph'||!node.childCount||node.content.size>50000||Array.from({length:node.childCount},(_,i)=>node.child(i)).some(n=>n.type.name!=='officeFootnote'&&(!n.isText||n.marks.some(m=>!['bold','italic','strike','underline','link','highlight','typography','officeCharacterStyle'].includes(m.type.name)))))return null;
  // Uniform explicit typography is common in linked styles. Mixed font-size
  // runs still take the conservative atomic fallback rather than guessing line metrics.
  const signatures=new Set();node.forEach(n=>{if(n.isText){const a=n.marks.find(m=>m.type.name==='typography')?.attrs??{};signatures.add(JSON.stringify([a.font??null,a.size??null]));}});if(signatures.size>1)return null;

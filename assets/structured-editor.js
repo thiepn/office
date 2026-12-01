@@ -3,7 +3,7 @@ import {DOMParser as PMDOMParser} from '@tiptap/pm/model';
 import {Selection,NodeSelection,TextSelection} from '@tiptap/pm/state';
 import {PAGE_DEFAULTS,HIGHLIGHTS,validatePageSettings,validImage,V2_FONT_NAMES,validPointSize,validColor,validParagraphValue,colorCSS,validFootnote,footnoteIndex,validateSection} from './page-format.js';
 import {OfficeImage,OfficePageBreak,OfficeSectionBreak,OfficeFootnote,Highlight,Subscript,Superscript,pageLayoutExtension,clipboardHTML,rasterizeImage,createPrintSurface} from './page-editor.js';
-import {Typography,ParagraphStyle,GuestTypography,GuestParagraph,LinkedParagraphStyles} from './authoring-extensions.js';
+import {Typography,ParagraphStyle,GuestTypography,GuestParagraph,LinkedParagraphStyles,LinkedCharacterStyle} from './authoring-extensions.js';
 import {FONTS,SIZES,COLORS,ALIGN,SPACING,DEFAULT_LAYOUT,validateLayout,pageWidth} from './authoring-format.js';
 import StarterKit from '@tiptap/starter-kit';
 import {TableKit} from '@tiptap/extension-table';
@@ -17,12 +17,12 @@ import {academicIndex,targetText} from './academic-format.js';
 import {ResearchIndex,ResearchCatalog,ResearchCitation,createResearchDialog,researchSources,selectedCitation} from './research-extension.js';
 import {createPublicationDialog} from './publication-dialog.js';
 import {inspectGuestDocument,locateNodePath} from './v3/document-doctor.js';
-import {availableParagraphStyles,paragraphPreset,applyParagraphPreset,linkedStyles,changeStyleDefinition,normalizeLinkedContent} from './v3/paragraph-presets.js';
+import {availableParagraphStyles,paragraphPreset,applyParagraphPreset,linkedStyles,changeStyleDefinition,normalizeLinkedContent,availableCharacterStyles,characterPreset,applyCharacterStyle,changeCharacterStyleDefinition,unlinkCharacterStyle} from './v3/paragraph-presets.js';
 
 function officeExtensions(guest=false,layoutExtension=null){return [
    StarterKit.configure({heading:{levels:guest?[1,2,3,4,5,6]:[1,2,3]},trailingNode:false,link:{openOnClick:false,autolink:false,linkOnPaste:false,HTMLAttributes:{target:'_blank',rel:'noopener noreferrer'},isAllowedUri:(url,ctx)=>safeLink(url)&&ctx.defaultValidate(url)}}),
    TableKit.configure({table:{resizable:guest}}),
-  ...(guest?[GuestTypography,ParagraphStyle,GuestParagraph,LinkedParagraphStyles]:[Typography,ParagraphStyle]),InlineEquation,DisplayEquation,AcademicBlock,AcademicReference,AcademicIndex,ResearchCatalog,ResearchCitation,ResearchIndex,...(guest?[OfficeImage,OfficePageBreak,OfficeSectionBreak,OfficeFootnote,Highlight,Subscript,Superscript,...(layoutExtension?[layoutExtension]:[])]:[])];}
+  ...(guest?[GuestTypography,ParagraphStyle,GuestParagraph,LinkedParagraphStyles,LinkedCharacterStyle]:[Typography,ParagraphStyle]),InlineEquation,DisplayEquation,AcademicBlock,AcademicReference,AcademicIndex,ResearchCatalog,ResearchCitation,ResearchIndex,...(guest?[OfficeImage,OfficePageBreak,OfficeSectionBreak,OfficeFootnote,Highlight,Subscript,Superscript,...(layoutExtension?[layoutExtension]:[])]:[])];}
 export function validateStructuredImport(rich,guest=false){
  validateRich(rich,guest);const schema=getSchema(officeExtensions(guest&&rich.version>=2));const node=schema.nodeFromJSON(rich.content);node.check();
  // Reject a payload that would lose any supplied node or mark attributes.
@@ -203,6 +203,22 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
    try{const id='style-'+crypto.randomUUID();commitStyle(changeStyleDefinition(editor.state,id,properties(),{create:true,name:styleName.value.trim()}));styleName.value='';fillPresets(id);presetStatus.textContent='Style created. Apply it to selected paragraphs.';}catch(e){presetStatus.textContent=e.message;}
   }),presetStatus,button('Cancel',()=>presetDialog.close()));panel.append(presetDialog);
   const presetButton=button('Paragraph presets',()=>{if(!editor||blocked||composing||!rich)return;presetStatus.textContent='';fillPresets(editor.state.selection.$from.parent.attrs.officeStyleId??'body');presetDialog.showModal();});presetButton.addEventListener('mousedown',e=>e.preventDefault());format.append(presetButton);
+  const charDialog=el('dialog');charDialog.className='office-equation-dialog office-research-dialog';charDialog.setAttribute('aria-label','Character styles');
+  const charSelect=el('select'),charName=el('input'),charFont=el('select'),charSize=el('input'),charColor=el('input'),charStatus=el('p');charStatus.setAttribute('aria-live','polite');charName.maxLength=80;
+  charSize.type='number';charSize.min=6;charSize.max=96;charSize.step=.5;charColor.type='color';
+  for(const [v,t] of Object.entries(V2_FONT_NAMES)){const o=el('option',t);o.value=v;charFont.append(o);}
+  const charFlags=['bold','italic','underline','strike'].map(k=>{const input=el('input');input.type='checkbox';return {k,input};});
+  function fillCharacter(){const p=characterPreset(charSelect.value,linkedStyles(editor.state));charFont.value=p.font??'serif';charSize.value=String(p.sizePt??12);charColor.value=p.color??'#202124';for(const {k,input} of charFlags)input.checked=p[k]===true;}
+  function fillCharacters(id){const styles=availableCharacterStyles(linkedStyles(editor.state));charSelect.replaceChildren();for(const item of styles){const o=el('option',item.name);o.value=item.id;charSelect.append(o);}charSelect.value=styles.some(s=>s.id===id)?id:styles[0]?.id??'';if(charSelect.value)fillCharacter();}
+  charSelect.addEventListener('change',fillCharacter);
+  function charProperties(){const sizePt=Number(charSize.value);if(!validPointSize(sizePt))throw Error('Choose a valid font size.');return {font:charFont.value,sizePt,color:charColor.value,...Object.fromEntries(charFlags.map(({k,input})=>[k,input.checked]))};}
+  charDialog.append(el('h2','Character styles'),el('p','Select text before applying a style. Linked styles persist in native Office documents; Word and PDF retain their concrete formatting. Definition updates preserve differing direct overrides.'),presetField('Character style',charSelect),
+   button('Apply character style',()=>{if(!editor||blocked||composing)return;try{commitStyle(applyCharacterStyle(editor.state,charSelect.value));charDialog.close();editor.view.focus();}catch(e){charStatus.textContent=e.message;}}),
+   button('Unlink selected character style',()=>{if(!editor||blocked||composing)return;try{commitStyle(unlinkCharacterStyle(editor.state));charDialog.close();editor.view.focus();}catch(e){charStatus.textContent=e.message;}}),
+   el('h3','Edit character style definition'),presetField('Character style font',charFont),presetField('Character style size',charSize),presetField('Character style color',charColor),...charFlags.map(({k,input})=>presetField('Character style '+k,input)),
+   button('Update character style',()=>{if(!editor||blocked||composing)return;try{commitStyle(changeCharacterStyleDefinition(editor.state,charSelect.value,charProperties()));fillCharacter();charStatus.textContent='Character style updated.';}catch(e){charStatus.textContent=e.message;}}),
+   presetField('New character style name',charName),button('Create character style',()=>{if(!editor||blocked||composing)return;try{const id='style-'+crypto.randomUUID();commitStyle(changeCharacterStyleDefinition(editor.state,id,charProperties(),{create:true,name:charName.value.trim()}));charName.value='';fillCharacters(id);charStatus.textContent='Character style created.';}catch(e){charStatus.textContent=e.message;}}),charStatus,button('Cancel',()=>charDialog.close()));
+  panel.append(charDialog);const charButton=button('Character styles',()=>{if(!editor||blocked||composing||!rich)return;charStatus.textContent='';fillCharacters(editor.getAttributes('officeCharacterStyle').id??'emphasis');charDialog.showModal();});charButton.addEventListener('mousedown',e=>e.preventDefault());format.append(charButton);
   const customColor=el('input');customColor.type='color';customColor.value='#202124';customColor.setAttribute('aria-label','Custom text color');const customColorLabel=el('label','Text color');customColorLabel.append(customColor);customColor.addEventListener('change',()=>{if(editor&&validColor(customColor.value)){setType('color',customColor.value,editor);sync();}});format.append(customColorLabel);
   const customSize=el('input');customSize.type='number';customSize.min=6;customSize.max=96;customSize.step=.5;customSize.value=11;customSize.setAttribute('aria-label','Custom font size');const customSizeLabel=el('label','Font size (pt)');customSizeLabel.append(customSize);customSize.addEventListener('change',()=>{const v=Number(customSize.value);if(editor&&validPointSize(v)){setType('size',v,editor);sync();}});format.append(customSizeLabel);
   const paragraphDialog=el('dialog');paragraphDialog.className='office-equation-dialog';paragraphDialog.setAttribute('aria-label','Paragraph layout');

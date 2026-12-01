@@ -5,8 +5,9 @@ def run(*args):
     return subprocess.check_output(args, text=True)
 office = list(root.rglob("v3-direct-office.pdf"))
 manuscripts = list(root.rglob("v3-direct-manuscript.pdf"))
-assert len(office) == len(manuscripts) == 3, (office, manuscripts)
-for path in office + manuscripts:
+print_ready = list(root.rglob("v3-direct-print-ready.pdf"))
+assert len(office) == len(manuscripts) == len(print_ready) == 3, (office, manuscripts, print_ready)
+for path in office + manuscripts + print_ready:
     count = 4 if path.name.endswith("manuscript.pdf") else 2
     info = run("pdfinfo", "-f", "1", "-l", str(count), str(path))
     assert re.search(r"^Pages:\s+" + str(count) + "$", info, re.M), info

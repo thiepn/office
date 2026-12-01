@@ -77,6 +77,7 @@ export function exportWord(rich){
    else if(m.type==='subscript'||m.type==='superscript')props+=tag('vertAlign',m.type);else if(m.type==='highlight')props+='<w:shd w:val="clear" w:fill="'+m.attrs.color.slice(1).toUpperCase()+'"/>';else if(m.type==='code')fail('Inline code requires native Office export.');
    else if(m.type==='link'){if(!safeLink(m.attrs?.href))fail('Unsafe link.');link=m.attrs.href;}
    else if(m.type==='typography'){const a=m.attrs;if(a.font){const v=FONT[a.font];props+='<w:rFonts w:ascii="'+v+'" w:hAnsi="'+v+'" w:eastAsia="'+v+'" w:cs="'+v+'"/>';}if(a.size)props+=tag('sz',a.size*2);if(a.color)props+=tag('color',colorCSS(a.color).slice(1).toUpperCase());}
+   else if(m.type==='officeCharacterStyle')continue; // concrete marks carry the rendered style
    else fail('Unsupported formatting '+m.type+'.');
   }
   if(/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(n.text))fail('Unsupported control character.');

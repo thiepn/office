@@ -18,6 +18,7 @@ export function exportMarkdown(rich){
   // Preserve whitespace outside emphasis delimiters.
   const [_,before,core,after]=/^(\s*)([\s\S]*?)(\s*)$/.exec(value);value=core;
   for(const m of marks){
+   if(m.type==='officeCharacterStyle'){warnings.add('Named character-style identity is not included.');continue;}
    if(m.type==='typography'||m.type==='highlight'){warnings.add('Font, color, size and highlight formatting are not included.');continue;}
    if(!value)continue;
    if(m.type==='bold')value='**'+value+'**';
