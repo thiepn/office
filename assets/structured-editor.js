@@ -418,12 +418,48 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
   };
   workspaceRefresh=onWorkspaceRefresh;
   const findDialog=el('dialog');findDialog.className='office-equation-dialog office-find-dialog';findDialog.setAttribute('aria-label','Find and replace');const query=el('input'),replacement=el('input');query.setAttribute('aria-label','Find query');replacement.setAttribute('aria-label','Replacement text');query.maxLength=2000;replacement.maxLength=2000;const result=el('p');result.setAttribute('aria-live','polite');const findHeading=el('h2','Find and replace');const replaceField=el('label','Replace with');replaceField.append(replacement);const queryField=el('label','Find');queryField.append(query);
-  function hits(){const q=query.value,found=[];if(!q||!editor)return found;editor.state.doc.descendants((n,pos)=>{if(!n.isText)return;let i=0;while((i=n.text.indexOf(q,i))>=0){found.push({from:pos+i,to:pos+i+q.length});i+=q.length;}});return found;}
+  function hits(){
+   const q=query.value,found=[];if(!q||!editor)return found;
+   editor.state.doc.descendants((n,pos)=>{
+    if(!n.isTextblock)return;
+    let text='',start=0,runs=[];
+    function flush(){
+     let i=0,r=0;while((i=text.indexOf(q,i))>=0){
+      const end=i+q.length;while(r<runs.length&&runs[r].end<=i)r++;
+      let marks=runs[r]?.marks??[];
+      for(let j=r+1;j<runs.length&&runs[j].start<end;j++)marks=marks.filter(m=>runs[j].marks.some(x=>x.eq(m)));
+      found.push({from:start+i,to:start+end,marks});i=end;
+     }
+     text='';runs=[];
+    }
+    n.forEach((child,off)=>{
+     // Marks split otherwise adjacent text into multiple nodes. Inline objects,
+     // hard breaks and paragraph boundaries must never become replaceable text.
+     if(!child.isText){flush();return;}
+     if(!text)start=pos+1+off;
+     runs.push({start:text.length,end:text.length+child.text.length,marks:child.marks});text+=child.text;
+    });flush();return false;
+   });return found;
+  }
   function report(){const n=hits().length;result.textContent=query.value?n+' match'+(n===1?'':'es'):'Enter text to search';}
   const findNext=button('Find next match',()=>{const matches=hits();if(!matches.length){report();return;}const hit=matches.find(x=>x.from>=editor.state.selection.to)??matches[0];findDialog.close();editor.chain().focus().setTextSelection(hit).scrollIntoView().run();});
-  const replaceAll=button('Replace all matches',()=>{if(!editor||blocked||composing)return;const matches=hits();if(!matches.length){report();return;}if(!window.confirm('Replace '+matches.length+' matching text occurrence(s)?'))return;try{const tr=editor.state.tr;for(const hit of matches.reverse())tr.insertText(replacement.value,hit.from,hit.to);tr.doc.check();checkRich(snapshot(tr.doc.toJSON()));editor.view.dispatch(tr);report();note.textContent='Replaced '+matches.length+' occurrence(s).';}catch(e){result.textContent=e.message;}});
-  const closeFind=button('Close',()=>findDialog.close());findDialog.append(findHeading,queryField,replaceField,result,findNext,replaceAll,closeFind);panel.append(findDialog);query.addEventListener('input',report);
-  function openFind(withReplace){if(!editor||!active||blocked||composing)return;replaceField.hidden=!withReplace;replaceAll.hidden=!withReplace;report();findDialog.showModal();query.focus();}
+  function replaceMatches(matches){
+   if(!editor||blocked||composing)return;
+   if(matches.length>10000){result.textContent='More than 10,000 replacements. Use a more specific query or replace individually.';return;}
+   try{
+    const tr=editor.state.tr;
+    for(const hit of [...matches].reverse()){
+     // Preserve exactly the formatting common to all characters being replaced;
+     // never extend a partial hyperlink or character-style identity.
+     if(replacement.value)tr.replaceWith(hit.from,hit.to,editor.schema.text(replacement.value,hit.marks));else tr.delete(hit.from,hit.to);
+    }
+    tr.doc.check();checkRich(snapshot(tr.doc.toJSON()));editor.view.dispatch(tr);report();note.textContent='Replaced '+matches.length+' occurrence(s).';
+   }catch(e){result.textContent=e.message;}
+  }
+  const replaceNext=button('Replace next match',()=>{if(!editor||blocked||composing)return;const matches=hits();if(!matches.length){report();return;}const sel=editor.state.selection,hit=matches.find(x=>x.from===sel.from&&x.to===sel.to)??matches.find(x=>x.from>=sel.to)??matches[0];replaceMatches([hit]);});
+  const replaceAll=button('Replace all matches',()=>{if(!editor||blocked||composing)return;const matches=hits();if(!matches.length){report();return;}if(matches.length>10000){result.textContent='More than 10,000 replacements. Use a more specific query or replace individually.';return;}if(!window.confirm('Replace '+matches.length+' matching text occurrence(s)?'))return;replaceMatches(matches);});
+  const closeFind=button('Close',()=>findDialog.close());findDialog.append(findHeading,queryField,replaceField,el('p','Search crosses formatting runs within a paragraph, not inline objects or paragraph boundaries. Replacements retain shared formatting.'),result,findNext,replaceNext,replaceAll,closeFind);panel.append(findDialog);query.addEventListener('input',report);
+  function openFind(withReplace){if(!editor||!active||blocked||composing)return;replaceField.hidden=!withReplace;replaceNext.hidden=!withReplace;replaceAll.hidden=!withReplace;report();findDialog.showModal();query.focus();}
   const findPanelButton=button('Find & replace',()=>openFind(true));findPanelButton.setAttribute('aria-label','Open find and replace');
   doc.addEventListener('keydown',event=>{if(!active)return;if((event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()==='f'&&!findDialog.open){event.preventDefault();openFind(false);}else if(event.key==='Escape'&&doc.body.classList.contains('office-focus-mode')&&!doc.querySelector('dialog[open]'))focusToggle.click();});
   // Read-only deterministic inspection of the supported guest schema.
