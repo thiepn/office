@@ -57,7 +57,9 @@ export function exportTypstProject(rich,{title='Untitled',author='',abstract='',
  function pageSetup(p,page){
   const numbering=page.pageNumbers?'numbering: "1", ':'numbering: none, ';
   const header=page.header?'header: ['+text(page.header)+'], ':'header: none, ';
-  const footer=page.footer?'footer: ['+(page.pageNumbers?'#grid(columns: (1fr, auto), ['+text(page.footer)+'], [#counter(page).display("1")])':text(page.footer))+'], ':'footer: auto, ';
+  // The counter is evaluated in the actual footer's page context, not when
+  // constructing the page set rule. An empty footer explicitly resets prior sections.
+  const footer=page.footer?(page.pageNumbers?'footer: context [#grid(columns: (1fr, auto), ['+text(page.footer)+'], [#counter(page).display("1")])], ':'footer: ['+text(page.footer)+'], '):'footer: auto, ';
   return '#set page(paper: '+q(p.paper==='Letter'?'us-letter':'a4')+', flipped: '+(p.orientation==='landscape')+', margin: '+p.margin+'mm, '+numbering+header+footer+' )\n';
  }
  function marked(n){

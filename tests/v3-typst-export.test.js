@@ -50,3 +50,11 @@ test('print-ready document suppresses publication front matter and explicitly re
  assert.match(p.source,/paper: "us-letter", flipped: true[^\n]+header: none, footer: auto/);
  assert.match(p.source,/#footnote\[/);
 });
+
+test('numbered custom footer defers page counter evaluation to actual page context',()=>{
+ const r=structuredClone(officeTypstFixture);r.page.footer='Contextual footer';r.page.pageNumbers=true;
+ const section=r.content.content.find(n=>n.type==='officeSectionBreak');section.attrs.page.footer='';section.attrs.page.pageNumbers=false;
+ const p=exportTypstProject(r);
+ assert.match(p.source,/footer: context \[#grid\(columns: \(1fr, auto\), \[#text\("Contextual footer"\)\], \[#counter\(page\)\.display\("1"\)\]\)\]/);
+ assert.match(p.source,/paper: "us-letter", flipped: true[^\n]+numbering: none[^\n]+footer: auto/);
+});

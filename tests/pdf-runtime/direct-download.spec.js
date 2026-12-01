@@ -1,6 +1,22 @@
 import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {officeTypstFixture} from '../fixtures/v3-office-typst-fixture.mjs';
+// Observe both the real download and the final UI outcome. Compilation errors
+// must fail with their actual diagnostic rather than only a download timeout.
+async function downloadPdf(page,scope,name,statusScope=scope){
+ const start=scope.getByRole('button',{name,exact:true});
+ const downloaded=page.waitForEvent('download',{timeout:150000});
+ const finished=(async()=>{
+  await start.click();
+  await expect(start).toBeEnabled({timeout:135000});
+  const status=statusScope.locator('[aria-live="polite"]').filter({hasText:/PDF exported locally|PDF compilation|Local PDF|publication|compiler|context|error/i});
+  // The status locator may be shared with other publication actions. The
+  // success assertion remains exact and the retained DOM records any error.
+  const snapshot=(await status.allTextContents()).join(' | ');
+  await expect(statusScope.getByText(/^PDF exported locally/),snapshot||'PDF completion status').toBeVisible({timeout:5000});
+ })();
+ const [file]=await Promise.all([downloaded,finished]);return file;
+}
 test('exact static release downloads actual PDFs and preserves source records',async({page,context},info)=>{
  const external=[],posts=[],errors=[];
  context.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:8011/')&&!r.url().startsWith('blob:')&&!r.url().startsWith('data:'))external.push(r.url());if(r.method()!=='GET'&&r.method()!=='HEAD')posts.push(r.method());});
@@ -43,19 +59,16 @@ test('exact static release downloads actual PDFs and preserves source records',a
  await expect.poll(()=>page.evaluate(()=>globalThis.officeTestWorkerEvents)).toEqual(['created','terminated']);
  await expect(dialog.getByText('PDF compilation cancelled. Documents are unchanged.')).toBeVisible();
  await expect(dialog.getByRole('button',{name:'Download PDF locally',exact:true})).toBeEnabled();
- const first=page.waitForEvent('download',{timeout:180000});await dialog.getByRole('button',{name:'Download PDF locally',exact:true}).click();
- const d=await first;const path=info.outputPath('v3-direct-office.pdf');await d.saveAs(path);expect((await readFile(path)).subarray(0,5).toString()).toBe('%PDF-');
+ const d=await downloadPdf(page,dialog,'Download PDF locally');const path=info.outputPath('v3-direct-office.pdf');await d.saveAs(path);expect((await readFile(path)).subarray(0,5).toString()).toBe('%PDF-');
  await expect(dialog.getByText(/^PDF exported locally/)).toBeVisible();await page.screenshot({path:info.outputPath('v3-direct-office.png')});
  await dialog.getByRole('button',{name:'Close publication'}).click();
  await page.getByText('File',{exact:true}).click();await page.getByRole('button',{name:'Print / Save PDF',exact:true}).click();
  const print=page.getByRole('dialog',{name:'Print-ready document'});await expect(print).toBeVisible();
- const printed=page.waitForEvent('download',{timeout:180000});await print.getByRole('button',{name:'Download print-ready PDF',exact:true}).click();
- const printedFile=await printed;await printedFile.saveAs(info.outputPath('v3-direct-print-ready.pdf'));
+ const printedFile=await downloadPdf(page,print,'Download print-ready PDF');await printedFile.saveAs(info.outputPath('v3-direct-print-ready.pdf'));
  expect((await readFile(info.outputPath('v3-direct-print-ready.pdf'))).subarray(0,5).toString()).toBe('%PDF-');
  await print.getByRole('button',{name:'Close publication'}).click();await page.goto('/');
  await page.getByText('Manuscript projects',{exact:true}).click();const card=page.locator('.office-manuscript-card');await expect(card.getByRole('heading',{name:'Combined manuscript'})).toBeVisible();
- const next=page.waitForEvent('download',{timeout:180000});await card.getByRole('button',{name:'Download manuscript PDF',exact:true}).click();
- const m=await next,mp=info.outputPath('v3-direct-manuscript.pdf');await m.saveAs(mp);expect((await readFile(mp)).subarray(0,5).toString()).toBe('%PDF-');
+ const m=await downloadPdf(page,card,'Download manuscript PDF',page),mp=info.outputPath('v3-direct-manuscript.pdf');await m.saveAs(mp);expect((await readFile(mp)).subarray(0,5).toString()).toBe('%PDF-');
  await expect(page.getByText(/^PDF exported locally/)).toBeVisible();await page.screenshot({path:info.outputPath('v3-direct-manuscript.png')});
  const after=await page.evaluate(async ({a,b})=>{const {openOffice}=await import('/assets/store.js'),s=await openOffice();const value=JSON.stringify([await s.get(a),await s.get(b)]);s.close();return value;},{a,b});
  expect(after).toBe(before);expect(external).toEqual([]);expect(posts).toEqual([]);expect(errors).toEqual([]);
