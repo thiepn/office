@@ -1,5 +1,6 @@
 #set page(paper: "a4", margin: 20mm, numbering: "1")
 #set text(font: ("DejaVu Serif", "Noto Serif CJK KR"), size: 11pt)
+#show math.equation: set text(font: "Latin Modern Math")
 #set heading(numbering: "1.")
 = Office V3 feasibility <intro>
 OfficeV3Latin: Universität Köln.

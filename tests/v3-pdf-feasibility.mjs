@@ -13,13 +13,16 @@ const source=await readFile(new URL('./fixtures/v3-pdf-probe.typ',import.meta.ur
 const font=(name)=>execFileSync('fc-match',['-f','%{file}',name],{encoding:'utf8'}).trim();
 const sources={
  'latin.ttf':font('DejaVu Serif'),
- 'math.otf':font('Latin Modern Math'),
+ 'math.otf':'/usr/share/texmf/fonts/opentype/public/lm-math/latinmodern-math.otf',
  'cjk.ttc':font('Noto Serif CJK KR'),
  'compiler.wasm':join(prefix,'node_modules/@myriaddreamin/typst-ts-web-compiler/pkg/typst_ts_web_compiler_bg.wasm')
 };
 let server;
 try{
- for(const [name,path] of Object.entries(sources))await copyFile(path,join(root,name));
+ for(const [name,path] of Object.entries(sources)){
+  if(name.endsWith('.ttf')||name.endsWith('.otf')||name.endsWith('.ttc'))console.log('Local font '+name+': '+execFileSync('fc-scan',['--format','%{family}\n',path],{encoding:'utf8'}).trim());
+  await copyFile(path,join(root,name));
+ }
  // The pinned glue's observed dynamic function bodies are "return 0" and "return true".
  // Replace only that specific import with an equivalent constant function;
  // reject all other source strings, retain the original CSP, and fail if the
