@@ -1,5 +1,6 @@
 // Bounded, local OOXML interchange. No remote service, macros or silent removal of unsupported content.
 import {validateRich,safeLink} from './rich-format.js';
+import {blockStylePreset,defaultLinkedStyles} from './v3/paragraph-presets.js';
 import {PAGE_DEFAULTS,HIGHLIGHTS,imageBytes,imageSource,validImage,V2_FONT_NAMES,validPointSize,validColor,colorCSS,validParagraphValue,footnoteIndex,validateSection,SECTION_LIMIT} from './page-format.js';
 import {DEFAULT_LAYOUT,validateLayout,FONTS,SIZES,COLORS,SPACING,ALIGN} from './authoring-format.js';
 const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -65,8 +66,25 @@ const twips=mm=>Math.round(mm*1440/25.4);
 const dims=p=>p.paper==='A4'?[11906,16838]:[12240,15840];
 function pageXml(layout,refs='',nextPage=false){const p=validateLayout(layout??DEFAULT_LAYOUT);let [w,h]=dims(p);if(p.orientation==='landscape')[w,h]=[h,w];const m=twips(p.margin);return '<w:sectPr>'+refs+(nextPage?'<w:type w:val="nextPage"/>':'')+'<w:pgSz w:w="'+w+'" w:h="'+h+'"'+(p.orientation==='landscape'?' w:orient="landscape"':'')+'/><w:pgMar w:top="'+m+'" w:right="'+m+'" w:bottom="'+m+'" w:left="'+m+'" w:header="454" w:footer="454" w:gutter="0"/></w:sectPr>';}
 const tag=(n,v)=>'<w:'+n+' w:val="'+esc(v)+'"/>';
+const TABLE_STYLE_PREFIX='OfficeTable-';
+const tableEdges=['top','left','bottom','right','insideH','insideV'];
+const tableMargins=['top','left','bottom','right'];
+const hex=v=>v.slice(1).toUpperCase();
 export function exportWord(rich){
- validateRich(rich,true);const rels=[],numbering=[],parts={},extraRels=[],overrides=[];let nextLink=1,nextNum=1,nextImage=1;const notes=footnoteIndex(rich.content);
+ validateRich(rich,true);const rels=[],numbering=[],parts={},extraRels=[],overrides=[];let nextLink=1,nextNum=1,nextImage=1;const notes=footnoteIndex(rich.content),namedTables=new Map();
+ function namedTableStyle(id){
+  if(namedTables.has(id))return TABLE_STYLE_PREFIX+id;
+  const registry=rich.content.attrs.officeStyles,p=blockStylePreset('table',id,registry),definition=registry.styles.find(s=>s.id===id);
+  if(p.borderWidthPt!==undefined&&!Number.isInteger(p.borderWidthPt*8)||p.cellPaddingPt!==undefined&&!Number.isInteger(p.cellPaddingPt*20))fail('Table style dimensions cannot be represented exactly in Word.');
+  let r='',t='',c='';
+  if(p.font){const font=esc(FONT[p.font]);r+='<w:rFonts w:ascii="'+font+'" w:hAnsi="'+font+'" w:eastAsia="'+font+'" w:cs="'+font+'"/>';}
+  if(p.color)r+=tag('color',hex(p.color));if(p.sizePt)r+=tag('sz',p.sizePt*2);
+  if(p.borderWidthPt!==undefined||p.borderColor){const width=p.borderWidthPt??.5;if(width!==0&&width<.25)fail('Word requires table borders of at least 0.25 pt.');t+='<w:tblBorders>'+tableEdges.map(e=>'<w:'+e+' w:val="'+(width?'single':'nil')+'" w:sz="'+width*8+'" w:color="'+hex(p.borderColor??'#d1d5db')+'"/>').join('')+'</w:tblBorders>';}
+  if(p.cellPaddingPt!==undefined)t+='<w:tblCellMar>'+tableMargins.map(e=>'<w:'+e+' w:w="'+p.cellPaddingPt*20+'" w:type="dxa"/>').join('')+'</w:tblCellMar>';
+  if(p.background)c+='<w:shd w:val="clear" w:color="auto" w:fill="'+hex(p.background)+'"/>';
+  const sid=TABLE_STYLE_PREFIX+id;
+  namedTables.set(id,'<w:style w:type="table" w:customStyle="1" w:styleId="'+sid+'">'+tag('name',definition.name)+(r?'<w:rPr>'+r+'</w:rPr>':'')+(t?'<w:tblPr>'+t+'</w:tblPr>':'')+(c?'<w:tcPr>'+c+'</w:tcPr>':'')+'</w:style>');return sid;
+ }
  function inline(n){
   if(n.type==='hardBreak')return '<w:r><w:br/></w:r>';
   if(n.type==='officeFootnote')return '<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="'+notes.get(n.attrs.id).number+'"/></w:r>';
@@ -108,7 +126,7 @@ export function exportWord(rich){
    return (n.content??[]).map(item=>{if(item.type!=='listItem'||item.content?.length!==1||item.content[0].type!=='paragraph')fail('Nested or multi-paragraph lists require native Office export.');return paragraph(item.content[0],id);}).join('');
   }
   if(n.type==='table'){
-   if(n.attrs?.officeBlockStyleId)fail('Linked table styling requires native Office or PDF export. Unlink the style before Word export.');
+   const named=n.attrs?.officeBlockStyleId?namedTableStyle(n.attrs.officeBlockStyleId):null;
    const rows=n.content??[];if(!rows.length||rows.length>500)fail('Unsupported table dimensions.');
    const grid=Array.from(rows,()=>[]),widths=[];let cols=0;
    for(let r=0;r<rows.length;r++){
@@ -127,7 +145,7 @@ export function exportWord(rich){
    if(explicit&&Array.from({length:cols},(_,i)=>widths[i]).some(x=>!x))fail('Partial custom widths require native Office export.');
    const tw=Array.from({length:cols},(_,i)=>explicit?widths[i]*15:Math.floor(usable/cols));
    const total=tw.reduce((x,y)=>x+y,0);if(total>usable+15)fail('Table exceeds supported page width.');
-   return '<w:tbl><w:tblPr><w:tblW w:w="'+total+'" w:type="dxa"/>'+(explicit?'<w:tblLayout w:type="fixed"/>':'')+'<w:tblBorders>'+['top','left','bottom','right','insideH','insideV'].map(x=>'<w:'+x+' w:val="single" w:sz="4" w:color="auto"/>').join('')+'</w:tblBorders></w:tblPr><w:tblGrid>'+tw.map(w=>'<w:gridCol w:w="'+w+'"/>').join('')+'</w:tblGrid>'+grid.map((row,r)=>{
+   return '<w:tbl><w:tblPr>'+(named?tag('tblStyle',named):'')+'<w:tblW w:w="'+total+'" w:type="dxa"/>'+(explicit?'<w:tblLayout w:type="fixed"/>':'')+(named?'':'<w:tblBorders>'+tableEdges.map(x=>'<w:'+x+' w:val="single" w:sz="4" w:color="auto"/>').join('')+'</w:tblBorders>')+'</w:tblPr><w:tblGrid>'+tw.map(w=>'<w:gridCol w:w="'+w+'"/>').join('')+'</w:tblGrid>'+grid.map((row,r)=>{
     const header=row.every(e=>e.cell.type==='tableHeader');if(!header&&row.some(e=>e.cell.type==='tableHeader'))fail('Mixed header cells require native Office export.');
     let out='';for(let c=0;c<cols;){const e=row[c];if(e.c!==c)fail('Invalid span.');const start=e.r===r,span=e.w>1?'<w:gridSpan w:val="'+e.w+'"/>':'',merge=e.h>1?(start?'<w:vMerge w:val="restart"/>':'<w:vMerge/>'):'',width=explicit?'<w:tcW w:type="dxa" w:w="'+tw.slice(c,c+e.w).reduce((x,y)=>x+y,0)+'"/>':'<w:tcW w:w="0" w:type="auto"/>';
      out+='<w:tc><w:tcPr>'+width+span+merge+'</w:tcPr>'+(start?e.cell.content.map(p=>paragraph(p)).join(''):'<w:p/>')+'</w:tc>';c+=e.w;}
@@ -163,7 +181,7 @@ export function exportWord(rich){
   }else body+=block(n);
  }
  const document=xml('<w:document xmlns:w="'+W+'" xmlns:r="'+R+'" xmlns:wp="'+WP+'" xmlns:a="'+A+'" xmlns:pic="'+PIC+'"><w:body>'+body+sectionXml(activeLayout,activePage)+'</w:body></w:document>');
- const styles=xml('<w:styles xmlns:w="'+W+'"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'+[1,2,3,4,5,6].map((i)=>'<w:style w:type="paragraph" w:styleId="Heading'+i+'"><w:name w:val="heading '+i+'"/><w:basedOn w:val="Normal"/><w:pPr><w:outlineLvl w:val="'+(i-1)+'"/></w:pPr><w:rPr><w:b/><w:sz w:val="'+[40,32,28,24,22,22][i-1]+'"/></w:rPr></w:style>').join('')+'</w:styles>');
+ const styles=xml('<w:styles xmlns:w="'+W+'"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'+[1,2,3,4,5,6].map((i)=>'<w:style w:type="paragraph" w:styleId="Heading'+i+'"><w:name w:val="heading '+i+'"/><w:basedOn w:val="Normal"/><w:pPr><w:outlineLvl w:val="'+(i-1)+'"/></w:pPr><w:rPr><w:b/><w:sz w:val="'+[40,32,28,24,22,22][i-1]+'"/></w:rPr></w:style>').join('')+[...namedTables.values()].join('')+'</w:styles>');
  const nums=xml('<w:numbering xmlns:w="'+W+'">'+numbering.map(n=>'<w:abstractNum w:abstractNumId="'+n.id+'"><w:multiLevelType w:val="singleLevel"/><w:lvl w:ilvl="0">'+tag('start',n.start)+tag('numFmt',n.type==='bulletList'?'bullet':'decimal')+tag('lvlText',n.type==='bulletList'?'•':'%1.')+'<w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum>').join('')+numbering.map(n=>'<w:num w:numId="'+n.id+'">'+tag('abstractNumId',n.id)+'</w:num>').join('')+'</w:numbering>');
  const rel=(id,type,target,ext=false)=>'<Relationship Id="'+esc(id)+'" Type="'+R+'/'+type+'" Target="'+esc(target)+'"'+(ext?' TargetMode="External"':'')+'/>';
  return zipStore({
@@ -228,9 +246,30 @@ export async function importWord(input){
   const content=[];for(const x of children(n)){if(x.localName==='r')content.push(...run(x));else if(x.localName==='hyperlink'){check(x,['r']);const href=relationships.get(x.getAttributeNS(R,'id'));if(!href)fail('Unsupported hyperlink target.');for(const r of children(x))content.push(...run(r,href));}}
   return {node:{type,...(Object.keys(attrs).length?{attrs}:{}),...(content.length?{content}:{})},num};
  }
+ const importedRegistry=defaultLinkedStyles(),importedTableIds=new Map(),tableStyleDefinitions=new Map();
+ const wordStyles=await zip.get('word/styles.xml',false);
+ if(wordStyles){const root=parseXml(wordStyles,'styles');for(const style of children(root)){
+  const sid=attr(style,'styleId');if(style.namespaceURI!==W||style.localName!=='style'||!sid?.startsWith(TABLE_STYLE_PREFIX))continue;
+  if(tableStyleDefinitions.has(sid))fail('Duplicate linked table style.');tableStyleDefinitions.set(sid,style);
+ }}
+ function readTableStyle(sid){
+  if(importedTableIds.has(sid))return importedTableIds.get(sid);
+  const id=sid.slice(TABLE_STYLE_PREFIX.length),style=tableStyleDefinitions.get(sid);
+  if(!sid.startsWith(TABLE_STYLE_PREFIX)||!/^[a-z][a-z0-9-]{0,63}$/.test(id)||!style||attr(style,'type')!=='table')fail('Unsupported Word table style '+sid+'.');
+  check(style,['name','rPr','tblPr','tcPr']);const name=val(one(style,'name'));if(typeof name!=='string'||!name.trim()||name.length>80||/[\x00-\x1f\x7f]/.test(name))fail('Invalid table style name.');
+  const p={},rp=one(style,'rPr'),tp=one(style,'tblPr'),cp=one(style,'tcPr');
+  const color=v=>{if(!/^[a-fA-F0-9]{6}$/.test(v??''))fail('Unsupported table style color.');return '#'+v.toLowerCase();};
+  if(rp){check(rp,['rFonts','sz','color']);const f=one(rp,'rFonts'),sz=one(rp,'sz'),co=one(rp,'color');if(f){const name=attr(f,'ascii'),font=Object.keys(FONT).find(k=>FONT[k]===name);if(!font||['hAnsi','eastAsia','cs'].some(k=>attr(f,k)!==name))fail('Unsupported table style font.');p.font=font;}if(sz){p.sizePt=Number(val(sz))/2;if(!validPointSize(p.sizePt))fail('Unsupported table style size.');}if(co)p.color=color(val(co));}
+  if(tp){check(tp,['tblBorders','tblCellMar']);const b=one(tp,'tblBorders'),m=one(tp,'tblCellMar');if(b){check(b,tableEdges);const edges=tableEdges.map(e=>one(b,e));if(edges.some(e=>!e))fail('Incomplete table style border.');const first=edges[0],w=Number(attr(first,'sz'))/8,kind=val(first),col=attr(first,'color');if(!Number.isFinite(w)||w<0||w>12||kind!==(w?'single':'nil')||edges.some(e=>val(e)!==kind||Number(attr(e,'sz'))/8!==w||attr(e,'color')!==col))fail('Nonuniform table style border.');p.borderWidthPt=w;p.borderColor=color(col);}if(m){check(m,tableMargins);const margins=tableMargins.map(e=>one(m,e));if(margins.some(e=>!e))fail('Incomplete table style padding.');const w=Number(attr(margins[0],'w'))/20;if(!Number.isFinite(w)||w<0||w>48||margins.some(e=>attr(e,'type')!=='dxa'||Number(attr(e,'w'))/20!==w))fail('Nonuniform table style padding.');p.cellPaddingPt=w;}}
+  if(cp){check(cp,['shd']);const s=one(cp,'shd');if(!s||val(s)!=='clear'||attr(s,'color')!=='auto')fail('Unsupported table style shading.');p.background=color(attr(s,'fill'));}
+  const existing=importedRegistry.styles.findIndex(x=>x.id===id);if(existing>=0&&importedRegistry.styles[existing].kind!=='table')fail('Conflicting table style ID.');
+  const entry={id,name,kind:'table',basedOn:null,properties:p};if(existing>=0)importedRegistry.styles[existing]=entry;else importedRegistry.styles.push(entry);
+  blockStylePreset('table',id,importedRegistry);importedTableIds.set(sid,id);return id;
+ }
  function table(n){
   check(n,['tblPr','tblGrid','tr']);const rows=children(n).filter(x=>x.localName==='tr');if(!rows.length||rows.length>500)fail('Invalid table.');
-  const tablePr=one(n,'tblPr');if(tablePr)check(tablePr,['tblBorders','tblW','tblLayout','tblLook']);
+  const tablePr=one(n,'tblPr');if(tablePr)check(tablePr,['tblBorders','tblW','tblLayout','tblLook','tblStyle']);
+  const sid=val(one(tablePr,'tblStyle'));let named=null;if(sid?.startsWith(TABLE_STYLE_PREFIX)){if(one(tablePr,'tblBorders')||one(tablePr,'tblLook'))fail('Direct overrides of linked Word table styles are not supported.');named=readTableStyle(sid);}else if(sid)fail('Unsupported Word table style '+sid+'.');
   const fixed=attr(one(tablePr,'tblLayout'),'type')==='fixed',tg=one(n,'tblGrid');if(tg)check(tg,['gridCol']);
   const widths=children(tg).map(x=>Number(attr(x,'w'))),declared=widths.length;
   if(declared>12||fixed&&(!declared||widths.some(x=>!Number.isInteger(x)||x<=0||x%15!==0||x/15>5000)))fail('Unsupported table grid.');
@@ -255,7 +294,7 @@ export async function importWord(input){
    }
    if(!cols)cols=c;if(!cols||c!==cols)fail('Non-rectangular table.');content.push({type:'tableRow',content:out});active=next;
   }
-  return {type:'table',content};
+  return {type:'table',...(named?{attrs:{officeBlockStyleId:named}}:{}),content};
  }
  const page={...PAGE_DEFAULTS};
  async function marginContent(id,kind){
@@ -310,5 +349,5 @@ export async function importWord(input){
   else{list=null;listId=null;result.push(p.node);}
  }
  if(markers.length&&sectionSettings.length!==markers.length+1)fail('Missing final section settings.');if(sectionSettings.length){layout=sectionSettings[0].layout;Object.assign(page,sectionSettings[0].page);for(let i=0;i<markers.length;i++)result[markers[i]]={type:'officeSectionBreak',attrs:sectionSettings[i+1]};}
- if(usedNotes.size!==footnotes.size)fail('Unreferenced footnote content cannot be discarded.');return validateRich({version:2,originalMarkdown:'',content:{type:'doc',content:result.length?result:[{type:'paragraph'}]},layout,page},true);
+ if(usedNotes.size!==footnotes.size)fail('Unreferenced footnote content cannot be discarded.');return validateRich({version:importedTableIds.size?3:2,originalMarkdown:'',content:{type:'doc',...(importedTableIds.size?{attrs:{officeStyles:importedRegistry}}:{}),content:result.length?result:[{type:'paragraph'}]},layout,page},true);
 }

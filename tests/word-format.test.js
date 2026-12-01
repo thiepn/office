@@ -15,3 +15,9 @@ test('ZIP reader rejects unsafe paths, corrupted data and truncated archives',as
  const b=zipStore({'word/document.xml':'test'});b[30+'word/document.xml'.length]^=1;const z=await readWordPackage(b);await assert.rejects(z.get('word/document.xml'),/checksum/);
  await assert.rejects(readWordPackage(b.slice(0,10)),/ZIP/);
 });
+
+test('linked table style exports a real bounded OOXML table style rather than rejecting the document',async()=>{
+ const {defaultLinkedStyles}=await import('../assets/v3/paragraph-presets.js'),{PAGE_DEFAULTS}=await import('../assets/page-format.js');const registry=defaultLinkedStyles(),style=registry.styles.find(s=>s.id==='table-grid');style.properties={...style.properties,background:'#f0d9b5',borderColor:'#6e5430',borderWidthPt:1,cellPaddingPt:6};
+ const r={...rich,version:3,page:{...PAGE_DEFAULTS},content:{type:'doc',attrs:{officeStyles:registry},content:[{type:'table',attrs:{officeBlockStyleId:'table-grid'},content:[{type:'tableRow',content:[{type:'tableCell',content:[{type:'paragraph',content:[{type:'text',text:'Cell'}]}]}]}]}]}};
+ const zip=await readWordPackage(exportWord(r)),doc=await zip.get('word/document.xml'),styles=await zip.get('word/styles.xml');assert.match(doc,/<w:tblStyle w:val="OfficeTable-table-grid"\/>/);assert.match(styles,/<w:style w:type="table" w:customStyle="1" w:styleId="OfficeTable-table-grid">/);assert.match(styles,/w:fill="F0D9B5"/);assert.match(styles,/w:sz="8" w:color="6E5430"/);assert.match(styles,/w:w="120" w:type="dxa"/);
+});

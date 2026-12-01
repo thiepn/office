@@ -78,3 +78,16 @@ test('linked table and academic styles render, update and persist',async({page})
  await d.getByLabel('Block background').fill('#f0d9b5');await d.getByRole('button',{name:'Update block style'}).click();await expect(d.getByText('Linked block style updated.')).toBeVisible();await d.getByRole('button',{name:'Cancel',exact:true}).click();
  await expect(table.locator('td')).toHaveCSS('background-color','rgb(240, 217, 181)');await expect(page.getByRole('status')).toHaveText('Saved locally');await page.reload();await expect(table.locator('td')).toHaveCSS('background-color','rgb(240, 217, 181)');await expect(theorem).toContainText('Theorem 1');
 });
+
+test('linked Word table styles roundtrip identity and resolved appearance without altering the source',async({page},info)=>{
+ await page.goto('/');const result=await page.evaluate(async()=>{
+  const {exportWord,importWord}=await import('/assets/word-format.js'),{defaultLinkedStyles,blockStylePreset}=await import('/assets/v3/paragraph-presets.js'),{PAGE_DEFAULTS}=await import('/assets/page-format.js'),{validateStructuredImport}=await import('/assets/structured-bundle.js');
+  const registry=defaultLinkedStyles(),style=registry.styles.find(s=>s.id==='table-grid');style.properties={font:'sans',sizePt:12,color:'#302010',background:'#f0d9b5',borderColor:'#6e5430',borderWidthPt:1,cellPaddingPt:6};
+  const cell=text=>({type:'tableCell',attrs:{colspan:1,rowspan:1,colwidth:null},content:[{type:'paragraph',content:[{type:'text',text,marks:[{type:'bold'}]}]}]});
+  const table={type:'table',attrs:{officeBlockStyleId:'table-grid'},content:[{type:'tableRow',content:[cell('One'),cell('Two')]}]};
+  const r={version:3,originalMarkdown:'',layout:{paper:'A4',orientation:'portrait',margin:20},page:{...PAGE_DEFAULTS},content:{type:'doc',attrs:{officeStyles:registry},content:[table,structuredClone(table)]}};
+  const before=JSON.stringify(r),bytes=exportWord(r),back=await importWord(bytes);validateStructuredImport(back,true);
+  return {unchanged:JSON.stringify(r)===before,version:back.version,stylesEqual:JSON.stringify(blockStylePreset('table','table-grid',registry))===JSON.stringify(blockStylePreset('table','table-grid',back.content.attrs.officeStyles)),properties: blockStylePreset('table','table-grid',back.content.attrs.officeStyles),tables:back.content.content,expected:r.content.content,bytes:Array.from(bytes)};
+ });expect(result.unchanged).toBe(true);expect(result.version).toBe(3);expect(result.properties).toEqual({font:'sans',sizePt:12,color:'#302010',background:'#f0d9b5',borderColor:'#6e5430',borderWidthPt:1,cellPaddingPt:6});expect(result.tables).toEqual(result.expected);
+ const {writeFile}=await import('node:fs/promises');await writeFile(info.outputPath('v2-linked-table-style.docx'),Buffer.from(result.bytes));
+});
