@@ -144,3 +144,16 @@ test('V2 Word interchange preserves section order, geometry and independently re
   const bytes=exportWord(r),back=await importWord(bytes);validateStructuredImport(back,true);return {r,back,bytes:Array.from(bytes)};
  });expect(result.back).toEqual(result.r);const {writeFile}=await import('node:fs/promises');await writeFile(testInfo.outputPath('v2-mixed-sections.docx'),Buffer.from(result.bytes));
 });
+
+test('native Word multiline footnote roundtrip preserves exact text and legacy note spacing',async({page},info)=>{
+ await page.goto('/');const result=await page.evaluate(async()=>{
+  const {exportWord,importWord,readWordPackage,zipStore}=await import('/assets/word-format.js'),{PAGE_DEFAULTS}=await import('/assets/page-format.js');
+  const value='  First line\n\tSecond line\n\nLast line  ',r={version:2,originalMarkdown:'',layout:{paper:'A4',orientation:'portrait',margin:20},page:{...PAGE_DEFAULTS},content:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'Reference'},{type:'officeFootnote',attrs:{id:crypto.randomUUID(),text:value}}]}]}};
+  const before=JSON.stringify(r),bytes=exportWord(r),back=await importWord(bytes),zip=await readWordPackage(bytes),files={};for(const name of zip.names)files[name]=await zip.get(name,true,true);
+  // Reconstruct the previously emitted single text run with its one-space
+  // separator. Preserve all original note-body whitespace in that legacy form.
+  const xml=new TextDecoder().decode(files['word/footnotes.xml']);files['word/footnotes.xml']=xml.replace(/<w:footnoteRef\/><w:t xml:space="preserve"> <\/w:t><\/w:r><w:r>.*?<\/w:r><\/w:p>/s,'<w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> '+value+'</w:t></w:r></w:p>');
+  const old=await importWord(zipStore(files));return {expected:value,actual:back.content.content[0].content[1].attrs.text,legacy:old.content.content[0].content[1].attrs.text,unchanged:JSON.stringify(r)===before,bytes:Array.from(bytes)};
+ });expect(result.actual).toBe(result.expected);expect(result.legacy).toBe(result.expected);expect(result.unchanged).toBe(true);
+ const {writeFile}=await import('node:fs/promises');await writeFile(info.outputPath('v2-multiline-footnotes.docx'),Buffer.from(result.bytes));
+});

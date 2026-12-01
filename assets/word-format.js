@@ -69,6 +69,9 @@ const tag=(n,v)=>'<w:'+n+' w:val="'+esc(v)+'"/>';
 const TABLE_STYLE_PREFIX='OfficeTable-',PARAGRAPH_STYLE_PREFIX='OfficeParagraph-',CHARACTER_STYLE_PREFIX='OfficeCharacter-';
 const tableEdges=['top','left','bottom','right','insideH','insideV'];
 const tableMargins=['top','left','bottom','right'];
+// Keep literal note text, including tabs and line breaks, as native Word runs.
+// A separately marked footnote-reference run supplies the visual separator.
+function noteTextXML(value){return '<w:r>'+value.split(/([\n\t])/).filter(s=>s.length).map(s=>s==='\n'?'<w:br/>':s==='\t'?'<w:tab/>':'<w:t xml:space="preserve">'+esc(s)+'</w:t>').join('')+'</w:r>';}
 const hex=v=>colorCSS(v).slice(1).toUpperCase();
 const textFlags={bold:'b',italic:'i',underline:'u',strike:'strike'};
 function textStyleXML(p){let out='';if(p.font){const font=esc(FONT[p.font]);out+='<w:rFonts w:ascii="'+font+'" w:hAnsi="'+font+'" w:eastAsia="'+font+'" w:cs="'+font+'"/>';}if(p.sizePt)out+=tag('sz',p.sizePt*2);if(p.color)out+=tag('color',hex(p.color));for(const [flag,key] of Object.entries(textFlags))if(Object.hasOwn(p,flag))out+=tag(key,flag==='underline'?(p[flag]?'single':'none'):(p[flag]?'1':'0'));return out;}
@@ -174,7 +177,7 @@ export function exportWord(rich){
   }
   fail('Unsupported block '+n.type+'. Export native Office JSON or LaTeX instead.');
  }
- if(notes.size){parts['word/footnotes.xml']=xml('<w:footnotes xmlns:w="'+W+'"><w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>'+Array.from(notes.values(),n=>'<w:footnote w:id="'+n.number+'"><w:p><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> '+esc(n.text)+'</w:t></w:r></w:p></w:footnote>').join('')+'</w:footnotes>');extraRels.push({id:'rFootnotes',type:'footnotes',target:'footnotes.xml'});overrides.push('<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>');}
+ if(notes.size){parts['word/footnotes.xml']=xml('<w:footnotes xmlns:w="'+W+'"><w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>'+Array.from(notes.values(),n=>'<w:footnote w:id="'+n.number+'"><w:p><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteRef/><w:t xml:space="preserve"> </w:t></w:r>'+noteTextXML(n.text)+'</w:p></w:footnote>').join('')+'</w:footnotes>');extraRels.push({id:'rFootnotes',type:'footnotes',target:'footnotes.xml'});overrides.push('<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>');}
  const mixed=rich.content.content.some(n=>n.type==='officeSectionBreak');
  if(mixed&&rich.page?.mode!=='pages')fail('Use Pages mode to export mixed sections.');
  let sectionId=0;
@@ -239,7 +242,37 @@ export async function importWord(input){
    if(!pattern.test(target)||target.includes('..'))fail('Unsafe relationship target.');localParts.set(id,{kind,target});
   }
  }}
- const noteParts=[...localParts.values()].filter(p=>p.kind==='footnotes'),footnotes=new Map(),usedNotes=new Set();if(noteParts.length>1)fail('Multiple footnote parts.');if(noteParts.length){const root=parseXml(await zip.get('word/'+noteParts[0].target),'footnotes');check(root,['footnote']);for(const node of children(root)){const type=attr(node,'type');if(type==='separator'||type==='continuationSeparator')continue;if(type&&type!=='normal')fail('Unsupported footnote type.');const id=attr(node,'id');if(!/^\d+$/.test(id??'')||footnotes.has(id)||footnotes.size>=256)fail('Invalid footnote ID or limit.');check(node,['p']);const paragraphs=children(node);if(paragraphs.length!==1)fail('Multi-paragraph notes not supported.');const p=paragraphs[0];check(p,['r']);let value='';for(const r of children(p)){check(r,['rPr','footnoteRef','t']);const pr=one(r,'rPr');if(pr){check(pr,['vertAlign']);if(val(one(pr,'vertAlign'))!=='superscript')fail('Styled footnote not supported.');}for(const t of children(r))if(t.localName==='t')value+=t.textContent;}value=value.trim();if(!value||value.length>2000)fail('Unsupported footnote text.');footnotes.set(id,value);}}
+ const noteParts=[...localParts.values()].filter(p=>p.kind==='footnotes'),footnotes=new Map(),usedNotes=new Set();if(noteParts.length>1)fail('Multiple footnote parts.');
+ if(noteParts.length){
+  const root=parseXml(await zip.get('word/'+noteParts[0].target),'footnotes');check(root,['footnote']);
+  for(const node of children(root)){
+   const type=attr(node,'type');if(type==='separator'||type==='continuationSeparator')continue;if(type&&type!=='normal')fail('Unsupported footnote type.');
+   const id=attr(node,'id');if(!/^\d+$/.test(id??'')||footnotes.has(id)||footnotes.size>=256)fail('Invalid footnote ID or limit.');
+   check(node,['p']);const paragraphs=children(node);if(paragraphs.length!==1)fail('Multi-paragraph notes not supported.');
+   const p=paragraphs[0];check(p,['r']);let value='',reference=false,ownSeparator=false,bodyStarted=false;
+   for(const r of children(p)){
+    check(r,['rPr','footnoteRef','t','tab','br']);const pr=one(r,'rPr'),marker=one(r,'footnoteRef');
+    if(pr){check(pr,['vertAlign']);if(val(one(pr,'vertAlign'))!=='superscript')fail('Styled footnote not supported.');}
+    if(marker){
+     if(reference||bodyStarted||children(r).some(c=>!['rPr','footnoteRef','t'].includes(c.localName)))fail('Invalid footnote number run.');
+     const tail=children(r).filter(c=>c.localName==='t').map(c=>c.textContent).join('');
+     if(tail!==''&&tail!==' ')fail('Unsupported text inside footnote number run.');
+     reference=true;ownSeparator=tail===' ';continue;
+    }
+    for(const t of children(r)){
+     if(t.localName==='rPr')continue;
+     if(t.localName==='br'&&attr(t,'type')&&attr(t,'type')!=='textWrapping')fail('Unsupported footnote break.');
+     const part=t.localName==='br'?'\n':t.localName==='tab'?'\t':t.textContent;
+     if(part)bodyStarted=true;value+=part;
+    }
+   }
+   // Older Office exports placed one separator space at the beginning of
+   // the note body. Remove that one space only, not the user's whitespace.
+   if(reference&&!ownSeparator&&value.startsWith(' '))value=value.slice(1);
+   if(!value.trim()||value.length>2000||/[\x00-\x08\x0b-\x1f\x7f]/.test(value))fail('Unsupported footnote text.');
+   footnotes.set(id,value);
+  }
+ }
  const numbers=new Map();const numText=await zip.get('word/numbering.xml',false);
  if(numText){const root=parseXml(numText,'numbering'),abstract=new Map();for(const a of children(root).filter(x=>x.localName==='abstractNum')){const l=children(a).filter(x=>x.localName==='lvl');if(l.length!==1||attr(l[0],'ilvl')!=='0')continue;const fmt=val(one(l[0],'numFmt')),start=Number(val(one(l[0],'start'))??1);if(['bullet','decimal'].includes(fmt)&&Number.isInteger(start)&&start>=1&&start<=100000)abstract.set(attr(a,'abstractNumId'),{type:fmt==='bullet'?'bulletList':'orderedList',start});}for(const n of children(root).filter(x=>x.localName==='num')){if(children(n).some(x=>x.localName==='lvlOverride'))continue;const a=abstract.get(val(one(n,'abstractNumId')));if(a)numbers.set(attr(n,'numId'),a);}}
  function run(n,href,paragraphStyle=null){

@@ -28,3 +28,9 @@ test('linked paragraph and character identities are written as actual OOXML name
  const zip=await readWordPackage(exportWord(r)),doc=await zip.get('word/document.xml'),styles=await zip.get('word/styles.xml');
  assert.match(doc,/<w:pStyle w:val="OfficeParagraph-heading-1"\/>/);assert.match(doc,/<w:rStyle w:val="OfficeCharacter-emphasis"\/>/);assert.match(doc,/<w:b w:val="0"\/>/);assert.match(doc,/<w:i w:val="0"\/>/);assert.match(styles,/<w:outlineLvl w:val="0"\/>/);assert.match(styles,/<w:style w:type="character" w:customStyle="1" w:styleId="OfficeCharacter-emphasis">/);
 });
+
+test('native Word notes encode tabs and multiline text without flattening or stripping whitespace',async()=>{
+ const {PAGE_DEFAULTS}=await import('../assets/page-format.js');const note='  First line\n\tSecond line\n\nLast line  ';
+ const r={...rich,version:2,page:{...PAGE_DEFAULTS},content:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'Reference'},{type:'officeFootnote',attrs:{id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',text:note}}]}]}};
+ const zip=await readWordPackage(exportWord(r)),notes=await zip.get('word/footnotes.xml');assert.match(notes,/<w:footnoteRef\/><w:t xml:space="preserve"> <\/w:t><\/w:r>/);assert.match(notes,/<w:t xml:space="preserve">  First line<\/w:t><w:br\/><w:tab\/><w:t xml:space="preserve">Second line<\/w:t><w:br\/><w:br\/><w:t xml:space="preserve">Last line  <\/w:t>/);
+});
