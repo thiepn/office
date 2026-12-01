@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {validateRich} from '../assets/rich-format.js';
+import {create,revise} from '../assets/model.js';
+import {validateSyncDocument} from '../assets/sync-contract.js';
+import {PAGE_DEFAULTS} from '../assets/page-format.js';
+import {defaultLinkedStyles,paragraphPreset} from '../assets/v3/paragraph-presets.js';
+import {packNativeRecord,recoverNativeRecord} from '../assets/v3/native-document.js';
+const v3=()=>({version:3,originalMarkdown:'',page:{...PAGE_DEFAULTS},content:{type:'doc',attrs:{officeStyles:defaultLinkedStyles()},content:[{type:'paragraph',attrs:{officeStyleId:'body'},content:[{type:'text',text:'Linked'}]}]}});
+test('guest V3 linked styles survive native persistence without changing Account acceptance',async()=>{
+ const r=v3();assert.equal(validateRich(r,true),r);assert.throws(()=>validateRich(r),/Unsupported/);
+ const record=create('styles','Styles','', '2026-01-01T00:00:00Z',r,true);
+ assert.throws(()=>validateSyncDocument(record),/Unsupported/);
+ const bundle=await packNativeRecord(record);assert.equal(bundle.document.profile,'rich-v3');assert.deepEqual(bundle.document.styles,r.content.attrs.officeStyles);
+ assert.deepEqual(await recoverNativeRecord(bundle),record);
+ assert.throws(()=>revise(record,0,{rich:{version:2,originalMarkdown:'',page:{...PAGE_DEFAULTS},content:{type:'doc',content:[{type:'paragraph'}]}}},'2026-01-02T00:00:00Z',true),/downgraded/);
+});
+test('invalid linked identities and incompatible style definitions are rejected',()=>{
+ const r=v3();r.content.content[0].attrs.officeStyleId='missing';assert.throws(()=>validateRich(r,true),/Unknown/);
+ const s=v3();s.content.attrs.officeStyles.defaults.paragraph.font='libertinus-serif';assert.throws(()=>validateRich(s,true),/represented/);
+ assert.equal(paragraphPreset('heading-2').typography.size,18);
+});

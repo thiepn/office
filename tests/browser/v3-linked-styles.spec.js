@@ -1,0 +1,21 @@
+import {test,expect} from '@playwright/test';
+test('linked styles persist and definition changes update all matching paragraphs',async({page})=>{
+ await page.goto('/');await page.getByRole('button',{name:'New document',exact:true}).click();
+ const edit=page.locator('.tiptap[contenteditable=true]');
+ await expect(edit).toBeVisible();await edit.click();await page.keyboard.type('Linked one');
+ await page.keyboard.press('Enter');await page.keyboard.type('Linked two');await page.keyboard.press('Control+Home');await page.keyboard.press('Control+a');
+ await page.getByText('Format',{exact:true}).click();await page.getByRole('button',{name:'Paragraph presets',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Paragraph presets'});
+ await dialog.getByLabel('Paragraph preset').selectOption('body');await dialog.getByRole('button',{name:'Apply paragraph preset'}).click();
+ await expect(edit.locator('[data-office-style=body]')).toHaveCount(2);
+ await expect(page.getByRole('status')).toHaveText('Saved locally');await page.reload();
+ await expect(edit.locator('[data-office-style=body]')).toHaveCount(2);
+ await edit.locator('[data-office-style=body]').first().click();
+ await page.getByText('Format',{exact:true}).click();await page.getByRole('button',{name:'Paragraph presets',exact:true}).click();
+ await dialog.getByLabel('Paragraph preset').selectOption('body');await dialog.getByLabel('Style font size').fill('18');
+ await dialog.getByRole('button',{name:'Update linked style'}).click();
+ await expect(dialog.getByText('Style updated across linked paragraphs.')).toBeVisible();await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(edit.locator('[data-office-style=body] [data-office-size="18"]')).toHaveCount(2);
+ await expect(page.getByRole('status')).toHaveText('Saved locally');await page.reload();
+ await expect(edit.locator('[data-office-style=body] [data-office-size="18"]')).toHaveCount(2);
+});

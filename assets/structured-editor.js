@@ -3,7 +3,7 @@ import {DOMParser as PMDOMParser} from '@tiptap/pm/model';
 import {Selection,NodeSelection,TextSelection} from '@tiptap/pm/state';
 import {PAGE_DEFAULTS,HIGHLIGHTS,validatePageSettings,validImage,V2_FONT_NAMES,validPointSize,validColor,validParagraphValue,colorCSS,validFootnote,footnoteIndex,validateSection} from './page-format.js';
 import {OfficeImage,OfficePageBreak,OfficeSectionBreak,OfficeFootnote,Highlight,Subscript,Superscript,pageLayoutExtension,clipboardHTML,rasterizeImage,createPrintSurface} from './page-editor.js';
-import {Typography,ParagraphStyle,GuestTypography,GuestParagraph} from './authoring-extensions.js';
+import {Typography,ParagraphStyle,GuestTypography,GuestParagraph,LinkedParagraphStyles} from './authoring-extensions.js';
 import {FONTS,SIZES,COLORS,ALIGN,SPACING,DEFAULT_LAYOUT,validateLayout,pageWidth} from './authoring-format.js';
 import StarterKit from '@tiptap/starter-kit';
 import {TableKit} from '@tiptap/extension-table';
@@ -17,14 +17,14 @@ import {academicIndex,targetText} from './academic-format.js';
 import {ResearchIndex,ResearchCatalog,ResearchCitation,createResearchDialog,researchSources,selectedCitation} from './research-extension.js';
 import {createPublicationDialog} from './publication-dialog.js';
 import {inspectGuestDocument,locateNodePath} from './v3/document-doctor.js';
-import {paragraphPresets,applyParagraphPreset} from './v3/paragraph-presets.js';
+import {availableParagraphStyles,paragraphPreset,applyParagraphPreset,linkedStyles,changeStyleDefinition,normalizeLinkedContent} from './v3/paragraph-presets.js';
 
 function officeExtensions(guest=false,layoutExtension=null){return [
    StarterKit.configure({heading:{levels:guest?[1,2,3,4,5,6]:[1,2,3]},trailingNode:false,link:{openOnClick:false,autolink:false,linkOnPaste:false,HTMLAttributes:{target:'_blank',rel:'noopener noreferrer'},isAllowedUri:(url,ctx)=>safeLink(url)&&ctx.defaultValidate(url)}}),
    TableKit.configure({table:{resizable:guest}}),
-  ...(guest?[GuestTypography,ParagraphStyle,GuestParagraph]:[Typography,ParagraphStyle]),InlineEquation,DisplayEquation,AcademicBlock,AcademicReference,AcademicIndex,ResearchCatalog,ResearchCitation,ResearchIndex,...(guest?[OfficeImage,OfficePageBreak,OfficeSectionBreak,OfficeFootnote,Highlight,Subscript,Superscript,...(layoutExtension?[layoutExtension]:[])]:[])];}
+  ...(guest?[GuestTypography,ParagraphStyle,GuestParagraph,LinkedParagraphStyles]:[Typography,ParagraphStyle]),InlineEquation,DisplayEquation,AcademicBlock,AcademicReference,AcademicIndex,ResearchCatalog,ResearchCitation,ResearchIndex,...(guest?[OfficeImage,OfficePageBreak,OfficeSectionBreak,OfficeFootnote,Highlight,Subscript,Superscript,...(layoutExtension?[layoutExtension]:[])]:[])];}
 export function validateStructuredImport(rich,guest=false){
- validateRich(rich,guest);const schema=getSchema(officeExtensions(guest&&rich.version===2));const node=schema.nodeFromJSON(rich.content);node.check();
+ validateRich(rich,guest);const schema=getSchema(officeExtensions(guest&&rich.version>=2));const node=schema.nodeFromJSON(rich.content);node.check();
  // Reject a payload that would lose any supplied node or mark attributes.
  function preserved(input,output){if(input.type!==output.type||input.text!==output.text)return false;for(const [k,v] of Object.entries(input.attrs??{}))if(JSON.stringify(v)!==JSON.stringify(output.attrs?.[k]))return false;for(const field of ['content','marks']){const x=input[field]??[],y=output[field]??[];if(x.length!==y.length)return false;if(field==='marks'){if(x.some(v=>!y.some(w=>preserved(v,w))))return false;}else if(x.some((v,i)=>!preserved(v,y[i])))return false;}return true;}
  if(!preserved(rich.content,node.toJSON()))throw new Error('Structured file does not round-trip through the editor schema.');
@@ -47,7 +47,7 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
  let active=false,blocked=false,editor=null,rich=initialRich??null,composing=false,selectionControls=[],layout=initialRich?.layout??null,page={...(initialRich?.page??PAGE_DEFAULTS)};
  let workspaceRefresh=()=>{};
  const checkRich=value=>validateRich(value,modern);
- const snapshot=content=>({...rich,...(modern?{version:2,page:{...page}}:{}),content,...(layout?{layout}:{})});
+ const snapshot=content=>{const normalized=modern?normalizeLinkedContent(content):content;return {...rich,...(modern?{version:rich?.version===3||normalized.attrs?.officeStyles?3:2,page:{...page}}:{}),content:normalized,...(layout?{layout}:{})};};
  const noteList=el('section');noteList.className='office-footnote-list';noteList.hidden=true;noteList.setAttribute('aria-label','Document footnotes');if(modern)frame.append(noteList);
  let printSurface=null;
  function clearPrintSurface(){printSurface?.remove();printSurface=null;frame.classList.remove('office-has-print-surface');}
@@ -178,14 +178,28 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
   const displayMode=button('Pages / Pageless',()=>{if(!editor||blocked||composing)return;page={...page,mode:page.mode==='pages'?'pageless':'pages'};applyLayout();sync();});view.append(displayMode);
   const presetDialog=el('dialog');presetDialog.className='office-equation-dialog';presetDialog.setAttribute('aria-label','Paragraph presets');
   const presetSelect=el('select');presetSelect.setAttribute('aria-label','Paragraph preset');
-  for(const item of paragraphPresets){const option=el('option',item.name);option.value=item.id;presetSelect.append(option);}
   const presetStatus=el('p');presetStatus.setAttribute('aria-live','polite');
-  const presetField=el('label','Preset');presetField.append(presetSelect);
-  presetDialog.append(el('h2','Paragraph presets'),el('p','Apply a semantic paragraph or heading preset to the selected blocks. Existing direct typography and bold styling in those blocks will be replaced; other content is preserved. Presets are saved as compatible formatting, not live style links.'),presetField,presetStatus,button('Apply paragraph preset',()=>{
+  const presetField=(name,input)=>{const label=el('label',name);input.setAttribute('aria-label',name);label.append(input);return label;};
+  const styleFont=el('select'),styleSize=el('input'),styleColor=el('input'),styleSpacing=el('select'),styleBold=el('input'),styleName=el('input');
+  styleSize.type='number';styleSize.min=6;styleSize.max=96;styleSize.step=.5;styleColor.type='color';styleBold.type='checkbox';styleName.maxLength=80;
+  for(const [v,t] of Object.entries(V2_FONT_NAMES)){const o=el('option',t);o.value=v;styleFont.append(o);}
+  for(const v of SPACING){const o=el('option',String(v));o.value=String(v);styleSpacing.append(o);}
+  function fillStyle(){const p=paragraphPreset(presetSelect.value,linkedStyles(editor.state));styleFont.value=p.typography.font;styleSize.value=String(p.typography.size);styleColor.value=p.typography.color;styleSpacing.value=String(p.attrs.officeSpacing);styleBold.checked=p.bold;}
+  function fillPresets(id){const styles=availableParagraphStyles(linkedStyles(editor.state));presetSelect.replaceChildren();for(const item of styles){const o=el('option',item.name);o.value=item.id;presetSelect.append(o);}presetSelect.value=styles.some(s=>s.id===id)?id:styles[0].id;fillStyle();}
+  presetSelect.addEventListener('change',fillStyle);
+  function commitStyle(tr){checkRich(snapshot(tr.doc.toJSON()));editor.view.dispatch(tr);sync();}
+  function properties(){const size=Number(styleSize.value);if(!validPointSize(size))throw Error('Choose a valid font size.');return {font:styleFont.value,sizePt:size,color:styleColor.value,lineHeight:Number(styleSpacing.value),bold:styleBold.checked};}
+  presetDialog.append(el('h2','Paragraph presets'),el('p','Apply a linked paragraph or heading style. This explicitly upgrades the document to the guest-only V3 structured format. Definition changes update linked paragraphs while preserving distinct direct overrides.'),presetField('Paragraph preset',presetSelect),button('Apply paragraph preset',()=>{
    if(!editor||blocked||composing)return;
-   try{const tr=applyParagraphPreset(editor.state,presetSelect.value);checkRich(snapshot(tr.doc.toJSON()));presetDialog.close();editor.view.dispatch(tr.scrollIntoView());editor.view.focus();sync();}catch(e){presetStatus.textContent=e.message;}
-  }),button('Cancel',()=>presetDialog.close()));panel.append(presetDialog);
-  const presetButton=button('Paragraph presets',()=>{if(!editor||blocked||composing||!rich)return;presetStatus.textContent='';presetDialog.showModal();});presetButton.addEventListener('mousedown',e=>e.preventDefault());format.append(presetButton);
+   try{commitStyle(applyParagraphPreset(editor.state,presetSelect.value));presetDialog.close();editor.view.focus();}catch(e){presetStatus.textContent=e.message;}
+  }),el('h3','Edit style definition'),presetField('Style font',styleFont),presetField('Style font size',styleSize),presetField('Style text color',styleColor),presetField('Style line spacing',styleSpacing),presetField('Style bold',styleBold),button('Update linked style',()=>{
+   if(!editor||blocked||composing)return;
+   try{commitStyle(changeStyleDefinition(editor.state,presetSelect.value,properties()));fillStyle();presetStatus.textContent='Style updated across linked paragraphs.';}catch(e){presetStatus.textContent=e.message;}
+  }),presetField('New paragraph style name',styleName),button('Create paragraph style',()=>{
+   if(!editor||blocked||composing)return;
+   try{const id='style-'+crypto.randomUUID();commitStyle(changeStyleDefinition(editor.state,id,properties(),{create:true,name:styleName.value.trim()}));styleName.value='';fillPresets(id);presetStatus.textContent='Style created. Apply it to selected paragraphs.';}catch(e){presetStatus.textContent=e.message;}
+  }),presetStatus,button('Cancel',()=>presetDialog.close()));panel.append(presetDialog);
+  const presetButton=button('Paragraph presets',()=>{if(!editor||blocked||composing||!rich)return;presetStatus.textContent='';fillPresets(editor.state.selection.$from.parent.attrs.officeStyleId??'body');presetDialog.showModal();});presetButton.addEventListener('mousedown',e=>e.preventDefault());format.append(presetButton);
   const customColor=el('input');customColor.type='color';customColor.value='#202124';customColor.setAttribute('aria-label','Custom text color');const customColorLabel=el('label','Text color');customColorLabel.append(customColor);customColor.addEventListener('change',()=>{if(editor&&validColor(customColor.value)){setType('color',customColor.value,editor);sync();}});format.append(customColorLabel);
   const customSize=el('input');customSize.type='number';customSize.min=6;customSize.max=96;customSize.step=.5;customSize.value=11;customSize.setAttribute('aria-label','Custom font size');const customSizeLabel=el('label','Font size (pt)');customSizeLabel.append(customSize);customSize.addEventListener('change',()=>{const v=Number(customSize.value);if(editor&&validPointSize(v)){setType('size',v,editor);sync();}});format.append(customSizeLabel);
   const paragraphDialog=el('dialog');paragraphDialog.className='office-equation-dialog';paragraphDialog.setAttribute('aria-label','Paragraph layout');

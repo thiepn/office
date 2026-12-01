@@ -38,3 +38,9 @@ export const GuestParagraph=Extension.create({
   renderHTML:a=>a[k]!==null&&validParagraphValue(k,a[k])?{['data-'+k.toLowerCase()]:String(a[k]),style:cssKeys[k]+':'+a[k]+'pt'}:{}
  }]))}];}
 });
+
+// Guest-only schema extension. No HTML import of linked style registries or IDs.
+export const LinkedParagraphStyles=Extension.create({name:'officeLinkedParagraphStyles',addGlobalAttributes(){return [
+ {types:['doc'],attributes:{officeStyles:{default:null,parseHTML:()=>null,renderHTML:()=>({})}}},
+ {types:['paragraph','heading'],attributes:{officeStyleId:{default:null,parseHTML:()=>null,renderHTML:a=>typeof a.officeStyleId==='string'&&/^[a-z][a-z0-9-]{0,63}$/.test(a.officeStyleId)?{'data-office-style':a.officeStyleId}:{}}}}
+ ];}});

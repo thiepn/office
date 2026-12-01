@@ -4,6 +4,7 @@ import {isEquation,validateEquation,equationRecovery,EQUATION_COUNT_LIMIT} from 
 import {academicIndex,validateAcademicAttrs,academicText} from './academic-format.js';
 import {researchIndex,validateResearchAttrs,citationText,bibliographyText,sourceText} from './research-format.js';
 import {validatePageSettings,validImage,validateV2Mark,validGuestTypography,validParagraphValue,validFootnote,footnoteIndex,validateSection,SECTION_LIMIT} from './page-format.js';
+import {validateLinkedStyles,paragraphPreset} from './v3/paragraph-presets.js';
 export const RICH_VERSION=1;
 const nodes=new Set(['doc','paragraph','text','heading','blockquote','bulletList','orderedList','listItem','codeBlock','hardBreak','horizontalRule','table','tableRow','tableHeader','tableCell','inlineEquation','displayEquation','academicBlock','academicReference','researchCatalog','researchCitation']);
 const marks=new Set(['bold','italic','code','strike','underline','link','typography']);
@@ -12,7 +13,8 @@ export function safeLink(value){
  try{const u=new URL(value);return ['https:','http:','mailto:'].includes(u.protocol)&&!u.username&&!u.password;}catch{return false;}
 }
 export function validateRich(rich,guest=false){
- const v2=guest===true&&rich?.version===2;
+ const v3=guest===true&&rich?.version===3,v2=guest===true&&[2,3].includes(rich?.version);
+ const linked=v3?rich.content?.attrs?.officeStyles:null;if(linked!==undefined&&linked!==null)validateLinkedStyles(linked);
  if(!rich||(!v2&&rich.version!==1)||typeof rich.originalMarkdown!=='string'||rich.originalMarkdown.length>200000||rich.content?.type!=='doc')throw new Error('Unsupported structured document format.');
  if(Object.keys(rich).some(k=>!['version','originalMarkdown','content','layout',...(v2?['page']:[])].includes(k)))throw new Error('Unknown structured envelope field.');
  if(rich.layout!==undefined)validateLayout(rich.layout);
@@ -30,6 +32,8 @@ export function validateRich(rich,guest=false){
   if(n.attrs!==undefined){
    if(!n.attrs||typeof n.attrs!=='object'||Array.isArray(n.attrs))throw new Error('Invalid node attributes.');
    for(const [k,v] of Object.entries(n.attrs)){
+    if(v3&&n.type==='doc'&&depth===0&&k==='officeStyles'&&v!==null&&v===linked)continue;
+    if(v3&&['paragraph','heading'].includes(n.type)&&k==='officeStyleId'&&typeof v==='string'&&linked){paragraphPreset(v,linked);continue;}
     if(['paragraph','heading'].includes(n.type)&&k==='officeAlign'&&(v===null||ALIGN.includes(v)))continue;
     if(['paragraph','heading'].includes(n.type)&&k==='officeSpacing'&&(v===null||SPACING.includes(v)))continue;
     if(v2&&['paragraph','heading'].includes(n.type)&&validParagraphValue(k,v))continue;

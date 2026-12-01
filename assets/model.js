@@ -18,7 +18,7 @@ export function revise(doc,expected,patch,now=new Date().toISOString(),guest=fal
  validate(title,body);
  const rich=patch.rich??doc.rich;
  const library=guest===true?patch.library??doc.library:undefined;if(library!==undefined)validateLibrary(library);
- if(rich){validateRich(rich,guest);if(doc.rich?.version===2&&rich.version!==2)throw Error('V2 document cannot be downgraded.');if(rich.originalMarkdown!==body||doc.rich&&doc.body!==body)throw new Error('Original Markdown is immutable in structured mode.');}
+ if(rich){validateRich(rich,guest);if(doc.rich?.version>=2&&rich.version<doc.rich.version)throw Error('Structured document cannot be downgraded.');if(rich.originalMarkdown!==body||doc.rich&&doc.body!==body)throw new Error('Original Markdown is immutable in structured mode.');}
  if(title===doc.title&&body===doc.body&&trashed===doc.trashed&&JSON.stringify(rich)===JSON.stringify(doc.rich)&&JSON.stringify(library)===JSON.stringify(doc.library))return doc;
  return {...doc,title,body,trashed,...(rich?{rich}:{}),...(library?{library}:{}),updatedAt:now,revision:doc.revision+1,history:[...doc.history,{revision:doc.revision,title:doc.title,body:doc.body,updatedAt:doc.updatedAt,trashed:doc.trashed,...(doc.rich?{rich:doc.rich}:{}),...(doc.library?{library:doc.library}:{})}].slice(-HISTORY)};
 }

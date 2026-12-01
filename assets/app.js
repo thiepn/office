@@ -118,7 +118,7 @@ async function editor(){
  if(accountLocked)return;
  if(!doc||doc.trashed){root.append(el('h1','Document unavailable'),el('p','This document does not exist in this browser or is in Trash.'),link('Return to your documents',libraryURL()));return;}
  const {mountVisual}=await import('./structured-bundle.js');if(accountLocked)return;
- const modernEditor=(modern&&!!doc.rich)||(!accountMode&&doc.rich?.version===2);document.body.classList.toggle('office-modern-editor',modernEditor);if(modernEditor)document.body.classList.add('office-modern');
+ const modernEditor=(modern&&!!doc.rich)||(!accountMode&&doc.rich?.version>=2);document.body.classList.toggle('office-modern-editor',modernEditor);if(modernEditor)document.body.classList.add('office-modern');
  const head=el('div',undefined,'editor-top'),titleWrap=el('label',undefined,'title-wrap'),title=el('input',undefined,'title-input');title.maxLength=120;title.value=doc.title;titleWrap.append(el('span','Document title'),title);
  const actions=el('div',undefined,'editor-actions'),msg=statusNode(),grid=el('div',undefined,'editor-grid'),paper=el('section',undefined,'paper'),body=el('textarea');body.id='document-body';body.value=doc.body;body.maxLength=200000;body.spellcheck=true;const label=el('label','Document (Markdown)');label.htmlFor=body.id;paper.append(label,body);
  const side=el('aside',undefined,'side'),stats=el('p'),history=el('ol');side.append(el('h2','Document details'),stats,el('h2','Saved revisions'),...(!accountMode&&modernEditor?[el('p','Up to 100 previous native revisions are retained. Earlier legacy history is limited to the available saved records.')]:[]),history);
