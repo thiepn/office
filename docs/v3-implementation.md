@@ -10,16 +10,21 @@ One principal draft PR. No merge, deployment, credential provisioning or live Ac
 - PS-03: isolated CI probe pins typst.ts and web compiler 0.7.0 (Apache-2.0), disables default remote fonts, uses local font files and restricted CSP, compiles in Chromium/Firefox/WebKit, verifies actual PDF text, page-level footnotes and A4/Letter geometry, produces raster evidence. The probe does not alter production dependencies or CSP. Outcome pending; conversion of canonical Office content and offline worker architecture remain open. Experimental transitive dependency lock not yet accepted for production.
 - OF-09: read-only exact-SHA manifest/asset/header smoke verifier with mocked tests. Deployment workflow, protected credentials, immutable preview and production promotion remain open. No credential or deployment actions.
 
+- AS-04: initial usable Document Doctor integrated into the modern guest academic inspector, with read-only checks for dangling academic/citation IDs, heading jumps, missing image descriptions, normalized DOI/ISBN duplicates, uncited sources and structural validation. Navigation uses current editor node positions, not persisted positions. V3 project-wide diagnostics, layout and publication checks remain open.
+- OC-03: strict typed named-style registry with defaults, same-kind inheritance, cycle rejection and local override precedence; editor and exporter integration remain open.
+
 ## Workstream status
 | ID | Status |
 |---|---|
-| OC-01/02/03/05 | Open; existing V2 functionality retained |
+| OC-01/02/05 | Open; existing V2 functionality retained |
+| OC-03 | Typed style resolver foundation; not integrated |
 | OC-04 | Pure planner foundation; not integrated |
-| AS-01 through AS-04 | Open |
+| AS-01 through AS-03 | Open |
+| AS-04 | Initial guest UI and deterministic checks; project/layout scope open |
 | PS-01/02/04 | Open |
 | PS-03 | Feasibility open |
 | OF-01/02/03 | Reversible bridge and migration transaction; final editable schema and runtime integration open |
 | OF-04/05/06/07/08 | Open |
-| OF-09 | Open; existing protected release preparation retained |
+| OF-09 | Read-only verifier; protected deployment pipeline open |
 
 No V3 release qualification until complete agreed P0/P1 implementation, including actual rendered and exported evidence. Do not mark the draft ready or deploy this foundation.

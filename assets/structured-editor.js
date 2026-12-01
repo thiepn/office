@@ -16,6 +16,7 @@ import {AcademicIndex,AcademicBlock,AcademicReference,createAcademicDialog,curre
 import {academicIndex,targetText} from './academic-format.js';
 import {ResearchIndex,ResearchCatalog,ResearchCitation,createResearchDialog,researchSources,selectedCitation} from './research-extension.js';
 import {createPublicationDialog} from './publication-dialog.js';
+import {inspectGuestDocument,locateNodePath} from './v3/document-doctor.js';
 
 function officeExtensions(guest=false,layoutExtension=null){return [
    StarterKit.configure({heading:{levels:guest?[1,2,3,4,5,6]:[1,2,3]},trailingNode:false,link:{openOnClick:false,autolink:false,linkOnPaste:false,HTMLAttributes:{target:'_blank',rel:'noopener noreferrer'},isAllowedUri:(url,ctx)=>safeLink(url)&&ctx.defaultValidate(url)}}),
@@ -364,6 +365,30 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
   function openFind(withReplace){if(!editor||!active||blocked||composing)return;replaceField.hidden=!withReplace;replaceAll.hidden=!withReplace;report();findDialog.showModal();query.focus();}
   const findPanelButton=button('Find & replace',()=>openFind(true));findPanelButton.setAttribute('aria-label','Open find and replace');
   doc.addEventListener('keydown',event=>{if(!active)return;if((event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()==='f'&&!findDialog.open){event.preventDefault();openFind(false);}else if(event.key==='Escape'&&doc.body.classList.contains('office-focus-mode')&&!doc.querySelector('dialog[open]'))focusToggle.click();});
+  // Read-only deterministic inspection of the supported guest schema.
+  const doctorDialog=el('dialog');doctorDialog.className='office-equation-dialog office-doctor-dialog';doctorDialog.setAttribute('aria-label','Document Doctor');
+  const doctorSummary=el('p');doctorSummary.setAttribute('aria-live','polite');const doctorIssues=el('div');doctorIssues.className='office-doctor-issues';
+  function refreshDoctor(){
+   if(!editor||!active||blocked||composing)return;
+   const source=snapshot(editor.getJSON()),report=inspectGuestDocument(source);
+   doctorSummary.textContent=report.errors+' error'+(report.errors===1?'':'s')+' · '+report.warnings+' warning'+(report.warnings===1?'':'s')+' · '+report.information+' informational';
+   doctorIssues.replaceChildren();
+   if(!report.issues.length)doctorIssues.append(el('p','No issues found in the supported checks.'));
+   for(const item of report.issues){
+    const row=el('section');row.className='office-doctor-item';row.dataset.severity=item.severity;row.append(el('small',item.severity.toUpperCase()),el('p',item.message));
+    if(item.path?.length)row.append(button('Go to '+item.message,()=>{
+     // Dialog is modal; reject a stale snapshot before navigating.
+     if(JSON.stringify(snapshot(editor.getJSON()))!==JSON.stringify(source)){refreshDoctor();return;}
+     const location=locateNodePath(editor.state.doc,item.path);if(!location){refreshDoctor();return;}
+     const {node,pos}=location,state=editor.state;
+     const selection=node.isAtom&&NodeSelection.isSelectable(node)?NodeSelection.create(state.doc,pos):Selection.near(state.doc.resolve(pos+(node.isTextblock?1:0)),1);
+     doctorDialog.close();editor.view.dispatch(state.tr.setSelection(selection).setMeta('addToHistory',false).scrollIntoView());editor.view.focus();
+    }));
+    doctorIssues.append(row);
+   }
+  }
+  doctorDialog.append(el('h2','Document Doctor'),el('p','Inspect references, citations, heading levels, image descriptions and duplicate research sources. No document changes are made.'),doctorSummary,doctorIssues,button('Refresh inspection',refreshDoctor),button('Close',()=>doctorDialog.close()));panel.append(doctorDialog);
+  const doctorButton=button('Document Doctor',()=>{if(!editor||!active||blocked||composing)return;refreshDoctor();doctorDialog.showModal();});academicPanel.append(doctorButton);
   viewBar.append(zoomLabel,rulerToggle,academicToggle,findPanelButton,focusToggle);
   // Keep the original menu controls available; their command handlers and tests remain valid.
   ribbon.replaceChildren(menuBar,primary,viewBar);
