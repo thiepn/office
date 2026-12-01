@@ -6,26 +6,27 @@ function geometry(g){
  if(!g||!positive(g.width)||!positive(g.height)||!['top','right','bottom','left'].every(k=>whole(g[k]))||g.top+g.bottom>=g.height||g.left+g.right>=g.width)throw Error('Invalid page geometry.');
  return {...g};
 }
-export function planMeasuredPages({sections,blocks,maxPages=1000}){
- if(!Array.isArray(sections)||!sections.length||!Array.isArray(blocks)||!positive(maxPages)||maxPages>10000)throw Error('Invalid planner inputs.');
+export function planMeasuredPages({sections,blocks,maxPages=1000,initialUsed=0}){
+ if(!Array.isArray(sections)||!sections.length||!Array.isArray(blocks)||!positive(maxPages)||maxPages>10000||!whole(initialUsed))throw Error('Invalid planner inputs.');
  const geometries=new Map();for(const section of sections){if(typeof section.id!=='string'||geometries.has(section.id))throw Error('Invalid section id.');geometries.set(section.id,geometry(section.geometry));}
  const ids=new Set(),notes=new Set(),pages=[],diagnostics=[];let page=null;
  const make=sectionId=>{
   if(pages.length>=maxPages)throw Error('Page limit exceeded.');
   const g=geometries.get(sectionId);if(!g)throw Error('Unknown section.');
-  page={sectionId,number:pages.length+1,geometry:{...g},fragments:[],footnotes:[],bodyHeight:0,noteHeight:0};
+  page={sectionId,number:pages.length+1,geometry:{...g},fragments:[],footnotes:[],bodyHeight:pages.length===0?initialUsed:0,noteHeight:0};
   pages.push(page);return page;
  };
  const capacity=p=>p.geometry.height-p.geometry.top-p.geometry.bottom;
  const available=p=>capacity(p)-p.bodyHeight-p.noteHeight;
- const occupied=p=>p.fragments.length>0;
+ const occupied=p=>p.fragments.length>0||p.bodyHeight>0||p.noteHeight>0;
  const newIfNeeded=sectionId=>{if(!page||page.sectionId!==sectionId)make(sectionId);};
  for(const b of blocks){
   if(typeof b.id!=='string'||!b.id||ids.has(b.id)||!geometries.has(b.sectionId))throw Error('Invalid measured block.');
   ids.add(b.id);newIfNeeded(b.sectionId);
   if(b.kind==='break'){make(b.sectionId);continue;}
   if(!Array.isArray(b.units)||!b.units.length||b.units.length>100000)throw Error('Invalid fragment units.');
-  const repeated=b.repeatHeaderHeight??0;
+  const repeated=b.repeatHeaderHeight??0,orphan=b.orphanLines??1,widow=b.widowLines??1;
+  if(!positive(orphan)||!positive(widow)||orphan>6||widow>6)throw Error('Invalid widow/orphan setting.');
   if(!whole(repeated))throw Error('Invalid repeated header height.');
   for(let i=0;i<b.units.length;i++){
    const unit=b.units[i];
@@ -43,7 +44,13 @@ export function planMeasuredPages({sections,blocks,maxPages=1000}){
    }
    // An atomic block is either placed in full or reported as oversized.
    // Measured paragraph line units and table row groups are already indivisible.
-   if(b.atomic&&end<b.units.length){end=start;body=header;noteHeight=0;}
+   if(end<b.units.length){
+    if(b.atomic||(start===0&&end-start<orphan&&occupied(page))){end=start;body=header;noteHeight=0;}
+    else if(b.units.length-end<widow&&end-start>Math.max(orphan,widow)){
+     const shift=widow-(b.units.length-end);
+     if(end-start-shift>=orphan)for(let i=0;i<shift;i++){end--;body-=b.units[end].height;noteHeight-=(b.units[end].notes??[]).reduce((s,n)=>s+n.height,0);}
+    }
+   }
    if(end===start&&occupied(page)){make(b.sectionId);continue;}
    if(end===start){
     end=b.atomic?b.units.length:start+1;
@@ -59,4 +66,12 @@ export function planMeasuredPages({sections,blocks,maxPages=1000}){
  }
  if(!pages.length)make(sections[0].id);
  return {pages,diagnostics};
+}
+
+// Adapter from the existing editor's measured CSS pixels to integer millipoints.
+// A partial first page is accounted for; no canonical nodes are split.
+export function planEditorParagraph(lines,used,capacity,tolerance,maxPages){
+ const mpt=v=>Math.max(0,Math.round(v*750));
+ if(!Number.isFinite(used)||used<0||!Number.isFinite(capacity)||capacity<=0||!Number.isFinite(tolerance)||tolerance<0||!Array.isArray(lines)||!lines.length||lines.some(l=>!Number.isFinite(l.h)||l.h<=0))throw Error('Invalid measured editor paragraph.');
+ return planMeasuredPages({sections:[{id:'current',geometry:{width:1,height:mpt(capacity+tolerance),top:0,bottom:0,left:0,right:0}}],blocks:[{id:'paragraph',sectionId:'current',units:lines.map(l=>({height:mpt(l.h)})),widowLines:2,orphanLines:2}],maxPages,initialUsed:mpt(used)});
 }

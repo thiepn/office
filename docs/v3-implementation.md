@@ -41,3 +41,7 @@ No V3 release qualification until complete agreed P0/P1 implementation, includin
 
 ## Native ZIP workspace archive
 - Native ZIP export/import is connected to modern guest library and read-only recovery. Snapshot includes original records, native documents, binary assets, revision bundles, draft journals and migration journals, with per-file SHA-256, strict entry identities, bounded size/count, full validation and transactional restore. Existing guest JSON backup is retained. Current archive profile excludes only rebuildable index and refuses nonempty unsupported projects/sources/settings until those schemas are implemented. No claim of future V3 archive completeness; existing 12-revision compatibility limit remains.
+
+## Editor-integrated measured fragmentation and presets
+- OC-04: existing editor now uses the pure measured PagePlan algorithm for paragraph line fragmentation (integer millipoints, occupied first page, two-line widow/orphan protection when possible). Existing decoration renderer and page-cap fallback remain. Table/section/footnote planning integration, complex inline measurement and full print parity remain open.
+- OC-03: validated paragraph/heading presets are applied by real undoable ProseMirror transactions, preserving the existing compatible editor schema and persistence/export paths. They are explicitly flattened into supported formatting; persistent style references, editable document-global style registry and cross-export semantic style application remain open.

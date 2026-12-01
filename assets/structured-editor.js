@@ -17,6 +17,7 @@ import {academicIndex,targetText} from './academic-format.js';
 import {ResearchIndex,ResearchCatalog,ResearchCitation,createResearchDialog,researchSources,selectedCitation} from './research-extension.js';
 import {createPublicationDialog} from './publication-dialog.js';
 import {inspectGuestDocument,locateNodePath} from './v3/document-doctor.js';
+import {paragraphPresets,applyParagraphPreset} from './v3/paragraph-presets.js';
 
 function officeExtensions(guest=false,layoutExtension=null){return [
    StarterKit.configure({heading:{levels:guest?[1,2,3,4,5,6]:[1,2,3]},trailingNode:false,link:{openOnClick:false,autolink:false,linkOnPaste:false,HTMLAttributes:{target:'_blank',rel:'noopener noreferrer'},isAllowedUri:(url,ctx)=>safeLink(url)&&ctx.defaultValidate(url)}}),
@@ -175,6 +176,16 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
   const outlineToggle=button('Toggle outline',()=>{outline.hidden=!outline.hidden;work.classList.toggle('outline-hidden',outline.hidden);outlineShortcut.setAttribute('aria-pressed',String(!outline.hidden));outlineToggle.setAttribute('aria-pressed',String(!outline.hidden));});view.append(outlineToggle);
   const outlineShortcut=button('Document outline',()=>outlineToggle.click());outlineShortcut.setAttribute('aria-label','Document outline');outlineShortcut.setAttribute('aria-pressed','true');outlineShortcut.title='Show or hide document outline';outlineToggle.setAttribute('aria-pressed','true');
   const displayMode=button('Pages / Pageless',()=>{if(!editor||blocked||composing)return;page={...page,mode:page.mode==='pages'?'pageless':'pages'};applyLayout();sync();});view.append(displayMode);
+  const presetDialog=el('dialog');presetDialog.className='office-equation-dialog';presetDialog.setAttribute('aria-label','Paragraph presets');
+  const presetSelect=el('select');presetSelect.setAttribute('aria-label','Paragraph preset');
+  for(const item of paragraphPresets){const option=el('option',item.name);option.value=item.id;presetSelect.append(option);}
+  const presetStatus=el('p');presetStatus.setAttribute('aria-live','polite');
+  const presetField=el('label','Preset');presetField.append(presetSelect);
+  presetDialog.append(el('h2','Paragraph presets'),el('p','Apply a semantic paragraph or heading preset to the selected blocks. Existing direct typography and bold styling in those blocks will be replaced; other content is preserved. Presets are saved as compatible formatting, not live style links.'),presetField,presetStatus,button('Apply paragraph preset',()=>{
+   if(!editor||blocked||composing)return;
+   try{const tr=applyParagraphPreset(editor.state,presetSelect.value);checkRich(snapshot(tr.doc.toJSON()));presetDialog.close();editor.view.dispatch(tr.scrollIntoView());editor.view.focus();sync();}catch(e){presetStatus.textContent=e.message;}
+  }),button('Cancel',()=>presetDialog.close()));panel.append(presetDialog);
+  const presetButton=button('Paragraph presets',()=>{if(!editor||blocked||composing||!rich)return;presetStatus.textContent='';presetDialog.showModal();});presetButton.addEventListener('mousedown',e=>e.preventDefault());format.append(presetButton);
   const customColor=el('input');customColor.type='color';customColor.value='#202124';customColor.setAttribute('aria-label','Custom text color');const customColorLabel=el('label','Text color');customColorLabel.append(customColor);customColor.addEventListener('change',()=>{if(editor&&validColor(customColor.value)){setType('color',customColor.value,editor);sync();}});format.append(customColorLabel);
   const customSize=el('input');customSize.type='number';customSize.min=6;customSize.max=96;customSize.step=.5;customSize.value=11;customSize.setAttribute('aria-label','Custom font size');const customSizeLabel=el('label','Font size (pt)');customSizeLabel.append(customSize);customSize.addEventListener('change',()=>{const v=Number(customSize.value);if(editor&&validPointSize(v)){setType('size',v,editor);sync();}});format.append(customSizeLabel);
   const paragraphDialog=el('dialog');paragraphDialog.className='office-equation-dialog';paragraphDialog.setAttribute('aria-label','Paragraph layout');

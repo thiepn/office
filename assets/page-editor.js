@@ -3,6 +3,7 @@ import {Plugin,PluginKey,NodeSelection} from '@tiptap/pm/state';
 import {Decoration,DecorationSet} from '@tiptap/pm/view';
 import {HIGHLIGHTS,validImage,pageHeight,PAGE_LIMIT,IMAGE_LIMIT,V2_FONT_NAMES,validPointSize,validFootnote,validateSection} from './page-format.js';
 import {pageWidth,DEFAULT_LAYOUT} from './authoring-format.js';
+import {planEditorParagraph} from './v3/page-plan.js';
 
 export const OfficeImage=Node.create({
  name:'officeImage',group:'block',atom:true,selectable:true,draggable:false,
@@ -255,6 +256,19 @@ export function pageLayoutExtension(settings,onReport){
        if(type==='paragraph'&&used+b.h>capacity+EPS){
         const lines=paragraphLines(view,b.node,b.pos,b.el);
         if(lines){
+         // The measured planner is authoritative for paragraph fragmentation.
+         // Keep the existing renderer and native selection behavior. If the
+         // configured page cap is reached, retain the bounded legacy fallback.
+         let plan=null;try{plan=planEditorParagraph(lines,used,capacity,EPS,PAGE_LIMIT-current+1);}catch{}
+         if(plan){
+          for(let pi=0;pi<plan.pages.length;pi++){
+           const planned=plan.pages[pi],fragment=planned.fragments[0];
+           if(pi>0){const from=fragment?.from??0;nextPage(from===0?b.pos:lines[from].at,from===0?'block':'line');}
+           if(fragment)used+=lines.slice(fragment.from,fragment.to).reduce((sum,x)=>sum+x.h,0);
+          }
+          oversize+=plan.diagnostics.length;
+          continue;
+         }
          let from=0;
          while(from<lines.length){
           let end=from,h=0;
