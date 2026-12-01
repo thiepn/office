@@ -32,10 +32,17 @@ test('guest editor inserts and repairs cross-chapter references; manuscript expo
  await page.getByText('References',{exact:true}).click();await page.getByRole('button',{name:'Insert cross-reference',exact:true}).click();
  const d=page.getByRole('dialog',{name:'Insert cross-reference'}),select=d.getByLabel('Reference target');
  await expect(select.locator('option').filter({hasText:'Chapter B — theorem · remote'})).toHaveCount(1);await select.selectOption(seeded.b+':'+seeded.target);await d.getByRole('button',{name:'Apply academic structure'}).click();
- const node=editor.locator('.office-academic-reference[data-target-document-id="'+seeded.b+'"]');await expect(node).toHaveText('[Chapter reference]');await expect(page.getByRole('status')).toHaveText('Saved locally');await page.reload();await expect(node).toBeVisible();
+ const node=editor.locator('.office-academic-reference[data-target-document-id="'+seeded.b+'"]');await expect(node).toHaveText('Chapter B · Theorem [remote]');await expect(page.getByRole('status')).toHaveText('Saved locally');await page.reload();await expect(node).toBeVisible();
  await node.click();await page.getByText('References',{exact:true}).click();await page.getByRole('button',{name:'Edit cross-reference',exact:true}).click();const edit=page.getByRole('dialog',{name:'Edit cross-reference'});
  await expect(edit.getByLabel('Reference target')).toHaveValue(seeded.b+':'+seeded.target);await expect(edit.getByLabel('Reference target').locator('option').filter({hasText:'Chapter B — theorem · remote'})).toHaveCount(1);
- await edit.getByRole('button',{name:'Cancel academic structure'}).click();
+ await expect(edit.getByRole('link',{name:'Open target chapter'})).toHaveAttribute('href','/docs/?id='+encodeURIComponent(seeded.b)+'&target='+encodeURIComponent(seeded.target));
+ // Repair to the local target and back. The target UUID is identical, but the
+ // chapter identity must be removed/reapplied instead of conflated.
+ await edit.getByLabel('Reference target').selectOption(seeded.target);await edit.getByRole('button',{name:'Apply academic structure'}).click();
+ const local=editor.locator('.office-academic-reference');await expect(local).toHaveText('Theorem 1');await expect(local).not.toHaveAttribute('data-target-document-id',seeded.b);
+ await local.click();await page.getByText('References',{exact:true}).click();await page.getByRole('button',{name:'Edit cross-reference',exact:true}).click();
+ await expect(edit.getByLabel('Reference target').locator('option').filter({hasText:'Chapter B — theorem · remote'})).toHaveCount(1);await edit.getByLabel('Reference target').selectOption(seeded.b+':'+seeded.target);await edit.getByRole('button',{name:'Apply academic structure'}).click();
+ await expect(node).toHaveText('Chapter B · Theorem [remote]');await expect(page.getByRole('status')).toHaveText('Saved locally');
  const result=await page.evaluate(async seed=>{
   const {openOffice}=await import('/assets/store.js'),{openV3Database}=await import('/assets/v3/database.js'),{createWorkspaceArchive,parseWorkspaceArchive}=await import('/assets/v3/workspace-archive.js'),{exportManuscriptProject}=await import('/assets/v3/manuscript-export.js');
   const s=await openOffice(),saved=await s.get(seed.a),b=await s.get(seed.b),ref=saved.rich.content.content[0].content.find(n=>n.type==='academicReference');

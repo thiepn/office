@@ -3,20 +3,33 @@ import {Plugin,PluginKey,NodeSelection,TextSelection,Selection} from '@tiptap/pm
 import {Decoration,DecorationSet} from '@tiptap/pm/view';
 import {ACADEMIC_KINDS,academicIndex,kindName,targetText,validateAcademicAttrs} from './academic-format.js';
 const key=new PluginKey('officeAcademicIndex');
-function indexDoc(doc){
+function indexDoc(doc,chapterTargets=null){
  const targets=academicIndex(doc.toJSON()),positions=new Map(),decos=[];
  doc.descendants((n,pos)=>{if(n.type.name==='academicBlock'||(n.type.name==='displayEquation'&&n.attrs.numbered&&n.attrs.id))positions.set(n.attrs.id,pos);});
  doc.descendants((n,pos)=>{
   const external=n.type.name==='academicReference'&&n.attrs.targetDocumentId;
   const target=n.type.name==='academicBlock'?targets.get(n.attrs.id):n.type.name==='academicReference'&&!external?targets.get(n.attrs.targetId):null;
   if(n.type.name==='academicBlock'||n.type.name==='academicReference'){
-   const caption=external?'[Chapter reference]':targetText(target);
-   decos.push(Decoration.node(pos,pos+n.nodeSize,{'data-academic-caption':caption},{caption,resolved:!!target,label:target?.label??''}));
+   const chapter=external?chapterTargets?.get(external+':'+n.attrs.targetId):null;
+   const caption=external?(chapter?chapter.title+' · '+kindName(chapter.target.kind)+' ['+chapter.target.label+']':chapterTargets?'[Unavailable chapter reference]':'[Chapter reference]'):targetText(target);
+   decos.push(Decoration.node(pos,pos+n.nodeSize,{'data-academic-caption':caption},{caption,resolved:external?!!chapter:!!target,label:chapter?.target.label??target?.label??'',externalPending:!!external&&chapterTargets===null}));
   }
  });
- return {targets,positions,decos:DecorationSet.create(doc,decos)};
+ return {targets,positions,chapterTargets,decos:DecorationSet.create(doc,decos)};
 }
-export const AcademicIndex=Extension.create({name:'academicIndex',addProseMirrorPlugins(){return [new Plugin({key,state:{init:(_,s)=>indexDoc(s.doc),apply:(tr,old)=>tr.docChanged?indexDoc(tr.doc):old},filterTransaction(tr){if(!tr.docChanged)return true;try{academicIndex(tr.doc.toJSON());return true;}catch{return false;}},props:{decorations:s=>key.getState(s).decos}})];}});
+export const AcademicIndex=Extension.create({name:'academicIndex',addProseMirrorPlugins(){return [new Plugin({key,state:{init:(_,s)=>indexDoc(s.doc),apply:(tr,old)=>tr.docChanged||tr.getMeta(key)!==undefined?indexDoc(tr.doc,tr.getMeta(key)??old.chapterTargets):old},filterTransaction(tr){if(!tr.docChanged)return true;try{academicIndex(tr.doc.toJSON());return true;}catch{return false;}},props:{decorations:s=>key.getState(s).decos}})];}});
+// Only transient local index entries: never serialize chapter titles or numbering.
+export function setChapterReferenceTargets(editor,chapters){
+ if(editor.isDestroyed)return;
+ const targets=new Map();for(const chapter of chapters)for(const t of chapter.targets)targets.set(chapter.id+':'+t.id,{title:chapter.title,target:t});
+ editor.view.dispatch(editor.state.tr.setMeta(key,targets).setMeta('addToHistory',false));
+}
+export function revealAcademicTarget(editor,id){
+ const pos=key.getState(editor.state)?.positions.get(id);if(pos===undefined)return false;
+ const node=editor.state.doc.nodeAt(pos);if(!node)return false;
+ const selection=node.type.name==='displayEquation'?NodeSelection.create(editor.state.doc,pos):TextSelection.create(editor.state.doc,pos+2);
+ editor.view.dispatch(editor.state.tr.setSelection(selection).scrollIntoView());editor.view.focus();editor.view.nodeDOM(pos)?.scrollIntoView?.({block:'nearest'});return true;
+}
 export const AcademicBlock=Node.create({
  name:'academicBlock',group:'block',content:'paragraph (paragraph | heading | blockquote | bulletList | orderedList | codeBlock | horizontalRule | table | displayEquation)*',defining:true,isolating:true,selectable:true,
  addAttributes(){return {id:{default:null},kind:{default:'theorem'},label:{default:null}};},
@@ -38,10 +51,10 @@ export const AcademicReference=Node.create({
  renderText({node}){return '[ref:'+node.attrs.targetId+']';},
  addNodeView(){return ({node,decorations,view,getPos})=>{
   const dom=view.dom.ownerDocument.createElement('span');dom.className='office-academic-reference';dom.contentEditable='false';let targetId,targetDocumentId;
-  function update(n,d){if(n.type.name!=='academicReference')return false;targetId=n.attrs.targetId;targetDocumentId=n.attrs.targetDocumentId;dom.textContent=d[0]?.spec.caption??'[Unresolved reference]';dom.dataset.unresolved=String(!d[0]?.spec.resolved&&!targetDocumentId);dom.title=targetDocumentId?'Cross-chapter reference; edit to inspect target. Numbering is resolved in the manuscript.':d[0]?.spec.resolved?'Double-click to navigate: '+d[0].spec.label:'Missing target; select to repair reference';if(targetDocumentId)dom.dataset.targetDocumentId=targetDocumentId;else delete dom.dataset.targetDocumentId;return true;}
+  function update(n,d){if(n.type.name!=='academicReference')return false;targetId=n.attrs.targetId;targetDocumentId=n.attrs.targetDocumentId;const spec=d.find(x=>x.spec.caption)?.spec;dom.textContent=spec?.caption??'[Unresolved reference]';dom.dataset.unresolved=String(!spec?.resolved&&!spec?.externalPending);dom.title=targetDocumentId?'Cross-chapter reference; edit to inspect or open target. Numbering is resolved in the manuscript.':spec?.resolved?'Double-click to navigate: '+spec.label:'Missing target; select to repair reference';if(targetDocumentId)dom.dataset.targetDocumentId=targetDocumentId;else delete dom.dataset.targetDocumentId;return true;}
   update(node,decorations);
   const select=e=>{if(e.button!==0)return;const p=getPos();if(typeof p!=='number')return;e.preventDefault();view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc,p)));view.focus();};
-  const jump=e=>{e.preventDefault();if(targetDocumentId)return;const p=key.getState(view.state).positions.get(targetId);if(p===undefined)return;const node=view.state.doc.nodeAt(p);if(!node)return;const selection=node.type.name==='displayEquation'?NodeSelection.create(view.state.doc,p):TextSelection.create(view.state.doc,p+2);view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());view.focus();view.nodeDOM(p)?.scrollIntoView?.({block:'nearest'});};
+  const jump=e=>{e.preventDefault();if(targetDocumentId)return;revealAcademicTarget({state:view.state,view},targetId);};
   dom.addEventListener('mousedown',select);dom.addEventListener('dblclick',jump);
   return {dom,update,stopEvent:e=>['mousedown','dblclick'].includes(e.type),ignoreMutation:()=>true,selectNode(){dom.classList.add('ProseMirror-selectednode');},deselectNode(){dom.classList.remove('ProseMirror-selectednode');},destroy(){dom.removeEventListener('mousedown',select);dom.removeEventListener('dblclick',jump);}};
  };}
@@ -66,15 +79,16 @@ export function createAcademicDialog(doc,container,validateContent,onError,works
  const label=el('input');label.setAttribute('aria-label','Academic label');label.maxLength=64;label.autocomplete='off';
  const kl=el('label','Block type');kl.append(kind);const ll=el('label','Stable label (unique within document)');ll.append(label);
  const target=el('select');target.setAttribute('aria-label','Reference target');const tl=el('label','Reference target');tl.append(target);
+ const openChapter=el('a','Open target chapter');openChapter.target='_blank';openChapter.rel='noopener noreferrer';openChapter.hidden=true;
  const hint=el('p','Numbers update automatically. References follow the target ID even when its label changes.');
  const message=el('p');message.setAttribute('aria-live','polite');
  const apply=el('button','Apply academic structure');apply.type='submit';const cancel=el('button','Cancel academic structure');cancel.type='button';cancel.addEventListener('click',()=>dialog.close());
- form.append(heading,kl,ll,tl,hint,message,apply,cancel);dialog.append(form);container.append(dialog);
+ form.append(heading,kl,ll,tl,openChapter,hint,message,apply,cancel);dialog.append(form);container.append(dialog);
  let pending=null;
- const options=new Map();
+ const options=new Map(),availableExternal=new Set();
  function referenceKey(a){return a.targetDocumentId?a.targetDocumentId+':'+a.targetId:a.targetId;}
  function addOption(value,text,attrs){const o=el('option',text);o.value=value;target.append(o);options.set(value,attrs);}
- function fillTargets(editor,existing){target.replaceChildren();options.clear();const targets=key.getState(editor.state).targets;
+ function fillTargets(editor,existing){target.replaceChildren();options.clear();availableExternal.clear();const targets=key.getState(editor.state).targets;
   for(const t of targets.values())addOption(t.id,targetText(t)+' — '+t.label,{targetId:t.id});
   if(existing&&!options.has(referenceKey(existing)))addOption(referenceKey(existing),existing.targetDocumentId?'Chapter reference — checking target':'Unresolved reference',existing);
   if(existing)target.value=referenceKey(existing);
@@ -84,10 +98,11 @@ export function createAcademicDialog(doc,container,validateContent,onError,works
   try{
    const chapters=await workspaceReferences.list();
    if(pending!==current||!dialog.open)return;
+   setChapterReferenceTargets(current.editor,chapters);
    const selected=target.value,existing=current.editing?.node.attrs;
    for(const chapter of chapters)for(const t of chapter.targets){
     const attrs={targetId:t.id,targetDocumentId:chapter.id},value=referenceKey(attrs),caption=chapter.title+' — '+t.kind+' · '+t.label;
-    if(options.has(value)){const opt=[...target.options].find(o=>o.value===value);if(opt)opt.textContent=caption;options.set(value,attrs);}
+    availableExternal.add(value);if(options.has(value)){const opt=[...target.options].find(o=>o.value===value);if(opt)opt.textContent=caption;options.set(value,attrs);}
     else addOption(value,caption,attrs);
    }
    if(existing?.targetDocumentId&&!chapters.some(c=>c.id===existing.targetDocumentId&&c.targets.some(t=>t.id===existing.targetId))){
@@ -96,8 +111,10 @@ export function createAcademicDialog(doc,container,validateContent,onError,works
    if(options.has(selected))target.value=selected;validate();
   }catch(e){if(pending===current&&dialog.open)message.textContent='Could not read manuscript chapters: '+e.message;}
  }
- function validate(){if(!pending)return false;try{
-  if(pending.mode==='reference'){const attrs=options.get(target.value);if(!attrs)throw Error('Choose an academic target.');validateAcademicAttrs('academicReference',attrs,{guestReference:!!workspaceReferences,editor:true});}
+ function validate(){if(!pending)return false;openChapter.hidden=true;openChapter.removeAttribute('href');try{
+  if(pending.mode==='reference'){const attrs=options.get(target.value);if(!attrs)throw Error('Choose an academic target.');validateAcademicAttrs('academicReference',attrs,{guestReference:!!workspaceReferences,editor:true});
+   if(attrs.targetDocumentId){if(!availableExternal.has(target.value))throw Error('Choose an available chapter target.');if(workspaceReferences?.url){openChapter.href=workspaceReferences.url(attrs.targetDocumentId,attrs.targetId);openChapter.hidden=false;}}
+  }
   else{const attrs={id:pending.id,kind:kind.value,label:label.value};validateAcademicAttrs('academicBlock',attrs);for(const t of key.getState(pending.editor.state).targets.values())if(t.kind!=='equation'&&t.label===attrs.label&&t.id!==attrs.id)throw Error('This label is already used.');}
   message.textContent='';apply.disabled=false;return true;
  }catch(e){message.textContent=e.message;apply.disabled=true;return false;}}

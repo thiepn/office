@@ -12,7 +12,7 @@ import {exportMarkdown} from './markdown-export.js';
 import {safeLink,validateRich,richText} from './rich-format.js';
 import {InlineEquation,DisplayEquation,selectedEquation,createEquationDialog} from './equation-extension.js';
 import {equationSourceExport,equationInventory} from './equation-format.js';
-import {AcademicIndex,AcademicBlock,AcademicReference,GuestAcademicReference,createAcademicDialog,currentAcademic,currentReference} from './academic-extension.js';
+import {AcademicIndex,AcademicBlock,AcademicReference,GuestAcademicReference,createAcademicDialog,currentAcademic,currentReference,setChapterReferenceTargets,revealAcademicTarget} from './academic-extension.js';
 import {academicIndex,targetText} from './academic-format.js';
 import {ResearchIndex,ResearchCatalog,ResearchCitation,createResearchDialog,researchSources,selectedCitation} from './research-extension.js';
 import {createPublicationDialog} from './publication-dialog.js';
@@ -30,7 +30,7 @@ export function validateStructuredImport(rich,guest=false){
  if(!preserved(rich.content,node.toJSON()))throw new Error('Structured file does not round-trip through the editor schema.');
  return rich;
 }
-export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,initialRich,onPrintTitle,onEquationExport,onBibExport,onDocxExport,onTextExport,onOriginalExport,onHTMLExport,onMarkdownExport,workspaceSources=null,workspaceReferences=null,modern=false}){
+export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,initialRich,onPrintTitle,onEquationExport,onBibExport,onDocxExport,onTextExport,onOriginalExport,onHTMLExport,onMarkdownExport,workspaceSources=null,workspaceReferences=null,initialTarget=null,modern=false}){
  const doc=paper.ownerDocument;
  const el=(tag,text)=>{const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
  const button=(text,fn)=>{const b=el('button',text);b.type='button';b.addEventListener('click',fn);return b;};
@@ -100,6 +100,8 @@ export function mountVisual({paper,body,label,onChange,onRecovery,onRichExport,i
    setup(content);
    if(!rich&&jsonToSource(doc,editor.getJSON())!==body.value)throw new Error('Round trip mismatch');
    mode(true);error(false,rich?'Structured document · original Markdown is preserved.':'Visual mode · basic formatting is saved as Markdown.');refresh();refreshOutline();refreshFootnotes();editor.commands.focus('start');
+   if(workspaceReferences&&initialTarget){revealAcademicTarget(editor,initialTarget);initialTarget=null;}
+   if(workspaceReferences&&hasExternalReference(content)){const current=editor;void workspaceReferences.list().then(chapters=>{if(editor===current&&!current.isDestroyed)setChapterReferenceTargets(current,chapters);}).catch(()=>{});}
   }catch(e){editor?.destroy();editor=null;mode(false);error(!!rich,rich?'Structured record cannot be opened safely. Original source is read-only; export structured JSON for recovery.':'This formatting is not supported in visual mode. Original Markdown remains unchanged.');if(!rich)body.focus();}
  }
  function leave(){
