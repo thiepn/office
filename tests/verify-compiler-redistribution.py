@@ -50,7 +50,34 @@ for decision in inventory['reviewedDispositions']:
     if 'source' in decision:
         check(runtime / decision['source'])
     assert all(digest.encode() in bundle for digest in decision['hashes'])
-assert {(x['name'],x['version']) for x in inventory['remainingNoticeGap']} == {('seahash','4.1.0')}
+# The previous Seahash gap is addressed by a supplemental notice, not by
+# mislabelling reconstructed attribution as an original upstream license.
+assert inventory['remainingNoticeGap'] == []
+seahash = [p for p in inventory['packages'] if (p['name'],p['version']) == ('seahash','4.1.0')]
+assert len(seahash) == 1 and seahash[0]['license'] == 'MIT'
+reviewed = [d for d in inventory['reviewedDispositions'] if (d['name'],d['version']) == ('seahash','4.1.0')]
+assert len(reviewed) == 1 and reviewed[0]['declared'] == reviewed[0]['selected'] == 'MIT'
+derived = reviewed[0]['derivedNotice']
+assert derived == {"file":"seahash-4.1.0-notice.txt","bytes":2388,"sha256":"a7afe04c6230a78ac7456c7e0355fe6a1e73ddae4cc2b2517ff09ca626162e78","scope":"Supplemental redistribution notice from published MIT declaration and exact-version Debian attribution; not original upstream notice","sourceRevision":"94b632aeac099031c373599313d5b5f0acbbaec0"}
+assert set(reviewed[0]['hashes']) == {'dd213de338ca98b7ef7a2562bcf4e4214d215d1a8277750a6a72b4e809c8d0dd',derived['sha256']}
+assert any(e == {'name':derived['file'],'bytes':derived['bytes'],'sha256':derived['sha256'],'scope':derived['scope']} for e in seahash[0]['supplementalEvidence'])
+assert any(e['name']=='Cargo.toml.orig' and e['sha256']=='dd213de338ca98b7ef7a2562bcf4e4214d215d1a8277750a6a72b4e809c8d0dd' for e in seahash[0]['supplementalEvidence'])
+assert any((x['name'],x['version']) == ('seahash','4.1.0') for x in inventory['manualReview'])
+assert inventory['unresolvedEvidence']['noticeStatus'] == 'supplemental-notice-included'
+assert inventory['unresolvedEvidence']['sourceRevision'] == derived['sourceRevision']
+assert inventory['unresolvedEvidence']['supplementalNoticeSha256'] == derived['sha256']
+assert inventory['unresolvedEvidence']['sourceSha256'] == '1c107b6f4780854c8b126e228ea8869f4d7b71260f962fefb57b996b8959ba6b'
+with tarfile.open(runtime / 'source-seahash-4.1.0.crate','r:gz') as archive:
+    original = archive.extractfile('seahash-4.1.0/Cargo.toml.orig').read()
+    vcs = json.loads(archive.extractfile('seahash-4.1.0/.cargo_vcs_info.json').read())
+    assert hashlib.sha256(original).hexdigest() == 'dd213de338ca98b7ef7a2562bcf4e4214d215d1a8277750a6a72b4e809c8d0dd'
+    assert b'license = "MIT"' in original and b'ticki <ticki@users.noreply.github.com>' in original and b'Tom Almeida <tom@tommoa.me>' in original
+    assert vcs['git']['sha1'] == derived['sourceRevision']
+supplemental = (inventory_dir / 'notices' / (derived['sha256']+'.txt')).read_bytes()
+assert len(supplemental) == derived['bytes'] and hashlib.sha256(supplemental).hexdigest() == derived['sha256']
+assert b'not a recovered original upstream copyright or permission notice' in supplemental
+assert b'The above copyright notice and this permission notice shall be included in all' in supplemental
+assert b'2019-2021 ticki' in supplemental and b'2019-2021 Tom Almeida' in supplemental
 assert inventory['redistributionClearance'] is False
 for item in inventory["manualReview"]:
     assert item["name"].encode() in bundle

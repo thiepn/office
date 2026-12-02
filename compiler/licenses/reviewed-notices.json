@@ -234,6 +234,25 @@
       ],
       "note": "Preserve shared original NOTICE identifying adapted resvg content_draw_path and test suite, exact published source, full MPL text and CC0 ICC notice where present. Source-form coverage conditional on package verification; binary linkage and complete upstream rights not independently attested.",
       "source": "source-krilla-svg-0.3.0.crate"
+    },
+    {
+      "name": "seahash",
+      "version": "4.1.0",
+      "declared": "MIT",
+      "selected": "MIT",
+      "hashes": [
+        "dd213de338ca98b7ef7a2562bcf4e4214d215d1a8277750a6a72b4e809c8d0dd",
+        "a7afe04c6230a78ac7456c7e0355fe6a1e73ddae4cc2b2517ff09ca626162e78"
+      ],
+      "note": "Supplemental attribution and full MIT terms supplied; exact published source, authorship, and VCS revision retained. Debian attribution is downstream evidence, not a recovered original upstream notice. No legal clearance or binary attestation claimed.",
+      "source": "source-seahash-4.1.0.crate",
+      "derivedNotice": {
+        "file": "seahash-4.1.0-notice.txt",
+        "bytes": 2388,
+        "sha256": "a7afe04c6230a78ac7456c7e0355fe6a1e73ddae4cc2b2517ff09ca626162e78",
+        "scope": "Supplemental redistribution notice from published MIT declaration and exact-version Debian attribution; not original upstream notice",
+        "sourceRevision": "94b632aeac099031c373599313d5b5f0acbbaec0"
+      }
     }
   ],
   "unresolvedEvidence": {
@@ -243,6 +262,9 @@
     "sourceSha256": "1c107b6f4780854c8b126e228ea8869f4d7b71260f962fefb57b996b8959ba6b",
     "publishedMetadata": "https://docs.rs/crate/seahash/4.1.0/source/Cargo.toml",
     "downstreamCopyright": "https://metadata.ftp-master.debian.org/changelogs/main/r/rust-seahash/rust-seahash_4.1.0-1_copyright",
-    "finding": "Debian's exact-version copyright file attributes upstream files to ticki and Tom Almeida, 2019–2021, under MIT. This corroborates the published authors and MIT declaration. Original upstream permission/copyright notice still not recovered; do not treat downstream attribution as upstream original."
+    "finding": "Original upstream standalone notice not recovered. Exact-version Debian upstream attribution and canonical MIT terms now supplied in a clearly identified supplemental notice; original source and declared authors preserved. Do not treat this as upstream original or independent legal clearance.",
+    "noticeStatus": "supplemental-notice-included",
+    "sourceRevision": "94b632aeac099031c373599313d5b5f0acbbaec0",
+    "supplementalNoticeSha256": "a7afe04c6230a78ac7456c7e0355fe6a1e73ddae4cc2b2517ff09ca626162e78"
   }
 }

@@ -195,7 +195,28 @@ def collect(meta, source, out):
         # Shared standard Apache/MPL texts may be supplied by another crate;
         # at least one original package-specific record must also match.
         expected = set(decision['hashes'])
-        if not expected.intersection(own) or any(not (notices / (digest + '.txt')).is_file() for digest in expected):
+        # Preserve the requirement for original crate-specific evidence before
+        # registering the explicitly labelled, downstream-derived notice.
+        if not expected.intersection(own):
+            raise ValueError('Reviewed original notice evidence changed: ' + str(key))
+        if 'derivedNotice' in decision:
+            derived = decision['derivedNotice']
+            if (key != ('seahash', '4.1.0') or decision['declared'] != 'MIT'
+                    or derived != {"file":"seahash-4.1.0-notice.txt","bytes":2388,"sha256":"a7afe04c6230a78ac7456c7e0355fe6a1e73ddae4cc2b2517ff09ca626162e78","scope":"Supplemental redistribution notice from published MIT declaration and exact-version Debian attribution; not original upstream notice","sourceRevision":"94b632aeac099031c373599313d5b5f0acbbaec0"}
+                    or 'dd213de338ca98b7ef7a2562bcf4e4214d215d1a8277750a6a72b4e809c8d0dd' not in own
+                    or derived['sha256'] not in expected):
+                raise ValueError('Unexpected supplemental notice disposition')
+            data = (review_file.parent / derived['file']).read_bytes()
+            if len(data) != derived['bytes'] or sha(data) != derived['sha256']:
+                raise ValueError('Supplemental Seahash notice integrity mismatch')
+            target = notices / (derived['sha256'] + '.txt')
+            if target.exists() and target.read_bytes() != data:
+                raise ValueError('Supplemental notice collision')
+            target.write_bytes(data)
+            package.setdefault('supplementalEvidence', []).append({
+                'name': derived['file'], 'bytes': len(data), 'sha256': derived['sha256'],
+                'scope': derived['scope']})
+        if any(not (notices / (digest + '.txt')).is_file() for digest in expected):
             raise ValueError('Reviewed notice evidence changed: ' + str(key))
         if any(sha((notices / (digest + '.txt')).read_bytes()) != digest for digest in expected):
             raise ValueError('Reviewed notice hash mismatch: ' + str(key))

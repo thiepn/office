@@ -25,7 +25,7 @@ def bundle(root):
         raise ValueError("Known recovered notice evidence is missing")
     header = ("Office compiler third-party notices\n"
               "Conservative locked source graph, not an attested binary SBOM.\n"
-              "Original notice bytes follow the package inventory.\n"
+              "Original notice bytes, published declarations and explicitly identified supplemental notices follow the package inventory.\n"
               "Unresolved manual-review flags are retained below; this is not redistribution clearance.\n\n")
     output = [header.encode(), json.dumps(inventory, ensure_ascii=False, sort_keys=True, indent=2).encode(), b"\n"]
     for checksum, data in sorted(records.items()):
